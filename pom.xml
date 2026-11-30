@@ -34,7 +34,7 @@
         <frontend.node.version>v22.23.4</frontend.node.version>
 
         <!-- Embedded PostgreSQL for the database tests: the wrapper, and the 16.x binaries (utils-pg is 16.13). -->
-        <embedded-postgres.version>2.2.2</embedded-postgres.version>
+        <embedded-postgres.version>2.2.3</embedded-postgres.version>
         <embedded-postgres-binaries.version>16.13.0</embedded-postgres-binaries.version>
 
         <!-- Coverage threshold -->

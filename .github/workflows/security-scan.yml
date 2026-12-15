@@ -1,0 +1,96 @@
+name: Security scan
+
+# OWASP Dependency-Check: fails at CVSS 7 or higher (owasp.failBuildOnCVSS in the pom). Runs weekly and on any PR that
+# changes the pom, the suppressions or the frontend's package files. Needs the NVD_API_KEY secret (free from
+# nvd.nist.gov), set as an Actions secret only. Without it, PRs skip the scan with a notice (fork and Dependabot PRs
+# get no Actions secrets); a scheduled or manual run FAILS, and a scheduled failure opens an issue through
+# ci-failure-issue.yml. The NVD database is cached between runs.
+
+on:
+  schedule:
+    - cron: '0 6 * * MON'
+  pull_request:
+    paths:
+      - 'pom.xml'
+      - 'owasp-suppressions.xml'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/security-scan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dependency-check:
+    name: OWASP Dependency-Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Check for the NVD API key
+        id: key
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NVD_API_KEY}" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ "${EVENT_NAME}" = "pull_request" ]; then
+            msg="No NVD_API_KEY for this run (not set, or a fork or Dependabot PR, which get no Actions secrets)."
+            msg="${msg} The weekly scheduled run still scans."
+            echo "::notice title=Dependency-Check skipped::${msg}"
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::The NVD_API_KEY secret is missing. Add it as an Actions secret."
+            exit 1
+          fi
+
+      - name: Cache the NVD database
+        if: steps.key.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: nvd-${{ github.run_id }}
+          restore-keys: nvd-
+
+      - name: Dependency-Check (fail at CVSS 7)
+        if: steps.key.outputs.present == 'true'
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: ./mvnw --batch-mode --no-transfer-progress -Dfrontend.skip=true org.owasp:dependency-check-maven:check
+
+      - name: Upload report
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: target/dependency-check-report.*
+          if-no-files-found: ignore
+
+  notify-failure:
+    needs: [dependency-check]
+    if: >-
+      always() && github.event_name == 'schedule'
+      && (needs.dependency-check.result == 'failure' || needs.dependency-check.result == 'cancelled')
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: Security scan

@@ -42,3 +42,13 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+
+  # The Dockerfile's base images
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels:
+      - dependencies
+      - docker

@@ -136,7 +136,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 |---|---|
 | Per-class JaCoCo 95/90, SpotBugs + FindSecBugs, changed-lines coverage, frontend lint and coverage | Live |
 | Merge rules, nits ledger | This file, `CLAUDE.md`, `AGENTS.md`, `docs/NITS.md` |
-| CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
+| CodeQL (java-kotlin, javascript-typescript), OWASP Dependency-Check in CI, Dependabot for Docker | Live (uplift PR 2); the scan fails until the owner replaces the rejected `NVD_API_KEY` |
 | actionlint, hadolint, yamllint, Prettier check | Uplift PR 3 |
 | maven-enforcer, dependency analysis, bundle coverage 95/90 | Uplift PR 4 |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
@@ -149,7 +149,7 @@ Each PR in the table updates its row when it merges.
 |---|---|---|
 | PIT mutation testing | `./mvnw test-compile pitest:mutationCoverage -Dfrontend.skip=true` | Weekly (`pitest.yml`), never on PRs. PIT 1.30.1 with pitest-junit5-plugin 1.2.3 (JUnit 6). Threshold 98 (`pitest.mutation.threshold`), measured 99% (264/267) after Phase 3 on 2026-11-07; the 3 survivors are 2 equivalent mutants and `SecurityConfig.securityFilterChain` returning null, which PIT cannot kill through a cached Spring context. With ~4 survivors of headroom, a new equivalent mutant can turn the weekly run red: decide then whether it is a test gap or equivalent. `postgres`-tagged tests, `PostgresPlaybackEventRepository`, `PostgresSettingsRepository` and `PlaybackDatabaseConfig` are excluded from PIT (D2, D3): keep logic out of them. Narrow with `-Dpit.targetClasses='gregochr.services.sse.*'`. Takes a few minutes locally. |
 | Live third-party APIs | `./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -Dfrontend.skip=true` | Weekly (`real-api-smoke.yml`), which fails if 0 tests ran. |
-| OWASP Dependency-Check | `./mvnw dependency-check:check` (needs `NVD_API_KEY`) | Fails on CVSS ≥ 7; suppressions in `owasp-suppressions.xml`. Moving into CI as `security-scan.yml` (uplift PR 2); until that merges it is not in CI. |
+| OWASP Dependency-Check | `./mvnw dependency-check:check` (needs `NVD_API_KEY`) | Fails on CVSS ≥ 7; suppressions in `owasp-suppressions.xml`. In CI as `security-scan.yml`, weekly and on PRs that touch `pom.xml`, `owasp-suppressions.xml` or the frontend's package files; the NVD database is cached. A PR without `NVD_API_KEY` (fork, Dependabot) skips with a notice; a scheduled or manual run without it fails, and a scheduled failure opens a `ci-failure` issue. |
 
 ## CI workflows (`.github/workflows/`)
 
@@ -183,6 +183,15 @@ Both call `ci-failure-issue.yml` on `failure` **or** `cancelled` (a timed-out jo
 Opens one issue per failing scheduled workflow, labelled `ci-failure`; later failures comment on it. Close it once
 the workflow is green; the next failure opens a new one.
 
+### `codeql.yml` and `security-scan.yml`
+
+- **CodeQL** (PRs, pushes to `master`, weekly Monday): `java-kotlin` built by hand
+  (`./mvnw -Dfrontend.skip=true -Dcheckstyle.skip=true -DskipTests clean test-compile`) and `javascript-typescript`,
+  default queries. Findings land in the Security tab.
+- **Security scan** (weekly Monday and PRs touching the pom, suppressions or frontend package files): OWASP
+  Dependency-Check, failing at CVSS 7. Reads `NVD_API_KEY`; see the OWASP row above for the missing-key behaviour.
+  Failures of the scheduled run go through `ci-failure-issue.yml`.
+
 ### `dependabot-auto-merge.yml`
 
 There is no branch protection yet, so GitHub's native auto-merge cannot wait for CI. This
@@ -206,7 +215,7 @@ are always merged by hand.
 
 ### Dependabot (`.github/dependabot.yml`)
 
-Maven, npm (`/frontend`) and GitHub Actions, weekly on Monday; Spring and log4j updates are grouped. It labels PRs `dependencies` and
+Maven, npm (`/frontend`), GitHub Actions and Docker, weekly on Monday; Spring and log4j updates are grouped. It labels PRs `dependencies` and
 `github-actions`.
 
 ## Release and deploy

@@ -141,7 +141,8 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | Merge rules, nits ledger | This file, `CLAUDE.md`, `AGENTS.md`, `docs/NITS.md` |
 | CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
 | actionlint, hadolint, yamllint, Prettier check | Live (uplift PR 3) |
-| maven-enforcer, dependency analysis, bundle coverage 95/90 | Uplift PR 4 |
+| maven-enforcer, bundle coverage 95/90 | Live (uplift PR 4) |
+| `maven-dependency-plugin:analyze-only` (failOnWarning) | Held: needs the owner's approval of an exact-artifact ignore list for runtime-only dependencies (ADR-0026 in home-control) |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 
 Each PR in the table updates its row when it merges.

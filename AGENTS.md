@@ -7,12 +7,22 @@ rules.
 - Build gate: `./mvnw clean verify` runs the tests, JaCoCo, Checkstyle and SpotBugs + FindSecBugs (High). Gate on
   Maven's exit code. Tests tagged `real-api` call live third-party services and are excluded from the gate.
 - Conventional commits (`feat:`, `fix:`, `test:`, `chore:`, `docs:`, `refactor:`), one `changelog.d/` entry per
-  meaningful change. Never commit `src/main/resources/application.properties`; only `application.properties.example`.
+  meaningful change. A PR merges only on the rules in `CLAUDE.md` (CI green, Codex 👍 on the exact head, no open
+  threads, zero open SonarCloud issues once it is wired in). Never commit `src/main/resources/application.properties`; only `application.properties.example`.
 
 ## Code Review Rules
 
-Report prioritised P0/P1 findings with `file:line` references. Checkstyle and SpotBugs gate style and common bug
-patterns in CI, so do not spend findings on them.
+Report prioritised findings with `file:line` references: **P0** crash, data loss or security; **P1** correctness;
+**P2** the rest. State what you did not examine. Checkstyle and SpotBugs gate style and common bug patterns in CI, so
+do not spend findings on them.
+
+Mark a finding that changes no behaviour anyone can see (naming, a weak test name, a log line, a stale comment) as a
+**nit** (P2). Nits are recorded in `docs/NITS.md` and fixed in a sweep, so they do not block a merge. **Nothing about
+behaviour is a nit:** a race, a torn read, an ordering edge, a test that can pass by luck of the schedule, a
+surviving PIT mutant that points at untested behaviour, anything that can lose state, leak a credential or an
+identifier, or flake a build. Those are P0/P1 (or at least should-fix) and are fixed in the PR that raised them.
+Never suggest lowering a threshold or adding a suppression or exclusion to get a build through; that is the owner's
+call.
 
 Focus on:
 - **Thread safety.** Webhook requests, the SSE scheduler and `@EventListener` config reloads run on different
@@ -51,6 +61,11 @@ Focus on:
   is refused.
 - **Tests that cannot fail.** `any()` where the value is knowable, `lenient()`, `Thread.sleep`, a fixed `Clock` on
   a date that could be today, a live network call outside a `real-api` test.
+- **Tests must be deterministic.** A wait that can pass by luck of the schedule, a timing assumption, shared static
+  state or an order dependency is a should-fix, not a nit. A new test must fail without the behaviour it claims.
+- **Thresholds and suppressions.** A diff that lowers a JaCoCo, PIT, coverage or lint threshold, or adds a
+  SpotBugs, Checkstyle, OWASP or lint suppression or exclusion, needs the owner's recorded say-so in the PR.
+- **Changelog.** Every meaningful change adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
 
 ### Deliberate decisions: do NOT report these as bugs without new evidence
 

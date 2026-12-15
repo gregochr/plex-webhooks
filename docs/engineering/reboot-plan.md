@@ -1,3 +1,5 @@
+> **Historical (2026-11-07).** The repo went public on the same day; statements here that it is private, or that CodeQL is skipped, no longer hold. Current status: `dev-and-testing.md`, "Uplift status".
+
 # Reboot plan — testing and CI, ported from goldenhour
 
 Started 2026-11-07. Owner decisions are recorded in the next section. Each phase is one PR, branched from `master`

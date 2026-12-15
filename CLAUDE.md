@@ -18,6 +18,7 @@ opens any file*: a command, an invariant, a safety rule. Everything else goes in
 | Roadmap (Apple TV) | `docs/engineering/roadmap.md` |
 | The React UI redesign and its phases | `docs/engineering/react-ui-plan.md` |
 | Code review rules and deliberate decisions | `AGENTS.md` |
+| Review nits parked for the sweep | `docs/NITS.md` |
 
 ---
 
@@ -37,13 +38,37 @@ the planner.
 5. **Wait for CI and Codex, fix what they find** (through Sonnet), push again. Codex reviews a PR when it is opened
    and on an `@codex review` comment, **not** on later pushes: after a fix push, comment `@codex review`. 👀 means
    running (never merge on it), 👍 is a clean review, comments are findings.
-6. **Merge (squash) only when CI is green and Codex has given 👍 on the exact head commit.** Re-read both
-   immediately before merging, and merge with `gh pr merge --squash --match-head-commit <sha>`. There is no branch
-   protection on this private repo, so this step *is* the gate.
+6. **Merge (squash) only when all of these hold on the exact head commit:** CI is green; Codex has given 👍 on that
+   head (an `@codex review` after the last push, answered 👍); no review thread is unresolved; and, once SonarCloud is
+   wired in, it shows **zero open issues** on the PR, code smells included, even when its quality gate passes. Re-read
+   all of them immediately before merging, and merge with `gh pr merge --squash --match-head-commit <sha>`. There is
+   no branch protection on this repo yet, so this step *is* the gate.
 7. **Multi-phase plans repeat 2–6 per phase**, each branched from the updated `master`.
+
+Foundational changes (a new module, a concurrency core, shared infrastructure, a new gate) get at least two
+independent review lenses before the PR opens, as well as Codex.
 
 Never done by a session: creating or deleting tags, pushing to `master`, force-pushing a shared branch, running
 `./release.sh` (the owner releases; see `docs/engineering/dev-and-testing.md` "Release and deploy").
+
+---
+
+## Engineering standards (shared with home-control; owner rule, 2026-12-15)
+
+"Whatever standards we apply to home-control apply to CineLight and liminal: we are only as good as our weakest
+link." The reference is home-control's `CLAUDE.md` ("Engineering standards") and `docs/DEVELOPMENT.md`.
+
+- **Never lower a threshold, or add a suppression or exclusion (SpotBugs, Checkstyle, JaCoCo, OWASP, lint, Sonar),
+  to make a build pass without asking the owner.** A fix beats a suppression; a suppression needs a written reason.
+- **Get it right, not fast.** Every review finding about behaviour is fixed in its PR, including a speculative
+  race, a torn read or an ordering edge. Tests prove their claims deterministically: a test that can pass by luck
+  of the schedule is a should-fix. A PIT score at the threshold is not enough: kill the survivors that point at
+  untested behaviour.
+- **Nits are style only** and go to `docs/NITS.md`; nothing about behaviour is a nit (`AGENTS.md`).
+- Gates, in the same places goldenhour and home-control have them: Checkstyle, SpotBugs + FindSecBugs, JaCoCo per
+  class, changed-lines coverage, PIT, CodeQL, OWASP Dependency-Check, Dependabot, and lint for workflows,
+  Dockerfiles and YAML. `docs/engineering/dev-and-testing.md` says which of these are live and which are still
+  being added (the uplift is tracked there).
 
 ---
 
@@ -90,7 +115,8 @@ Maven in the foreground. Detail, plus PIT, the live-API tests and OWASP: `docs/e
 ## Code standards and git
 
 - Checkstyle (`.checkstyle/checkstyle.xml`, Google style with 4-space indent) and SpotBugs (High) fail the build.
-  Suppress a SpotBugs finding only with a written justification (`spotbugs-exclude.xml`).
+  Suppress a SpotBugs finding only with a written justification (`spotbugs-exclude.xml`), and only after asking the
+  owner.
 - Conventional commits: `feat:`, `fix:`, `test:`, `build:`, `ci:`, `docs:`, `refactor:`, `chore:`.
 - Every meaningful change adds its own `changelog.d/YYYYMMDD-<slug>.md` (see `changelog.d/README.md`).
 - Never commit `application.properties` or any secret.

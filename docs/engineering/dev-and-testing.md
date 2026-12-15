@@ -93,6 +93,8 @@ npm audit --audit-level=high
 
 Gate on the exit code. In order:
 
+0. **maven-enforcer** (`enforce-toolchain`, at `validate`): Java 25 or newer, Maven 3.9 or newer,
+   `requireUpperBoundDeps` (dependency convergence) and `banDuplicatePomDependencyVersions`.
 1. **Checkstyle** 13 at `validate` (seconds): `.checkstyle/checkstyle.xml`, Google style with 4-space indentation.
    `IllegalImport` bans Jackson 2 (`com.fasterxml.jackson.databind`/`.core`) in the app's code.
 2. **Tests**: every test except those tagged `real-api` (`surefire.excludedGroups`). Tags: none = unit,
@@ -105,7 +107,8 @@ Gate on the exit code. In order:
    - every class **95% line, 90% branch**, with **no exceptions** (the last overrides were removed in Phase 2,
      2026-11-07). If a class genuinely cannot reach the bar, an override at its measured figure needs an XML
      comment naming the exact unreachable line and why, as goldenhour does; never exclude a class from checking;
-   - a bundle rule (80% line) is the backstop.
+   - a bundle rule (95% line, 90% branch, `jacoco.line.coverage.minimum` and `jacoco.branch.coverage.minimum`) is
+     the backstop.
    - A class with no branches has no branch ratio, and JaCoCo skips that counter.
 4. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
    `spotbugs.version` (4.10.5), separate from the plugin's: an engine older than the class-file version cannot read

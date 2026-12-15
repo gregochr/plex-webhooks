@@ -95,51 +95,21 @@ public class PlaybackDatabaseLifecycle {
     }
 
     private void run(ScheduledTaskManager self) {
-        int runGeneration;
-        boolean needsMigration;
-        synchronized (lock) {
-            if (gaveUp) {
-                return;
-            }
-            runGeneration = generation;
-            needsMigration = !migrated;
+        Claim claim = claim();
+        if (claim == null) {
+            return;
         }
-        if (needsMigration && !migrate(runGeneration)) {
+        int runGeneration = claim.generation();
+        if (claim.needsMigration() && !migrate(runGeneration)) {
             return;
         }
         boolean allReady = true;
         for (DatabaseReadyListener listener : listeners) {
-            synchronized (lock) {
-                if (runGeneration != generation) {
-                    return;
-                }
-                if (succeeded.contains(listener)) {
-                    continue;
-                }
+            ListenerResult result = runListener(listener, runGeneration);
+            if (result == ListenerResult.ABORT) {
+                return;
             }
-            try {
-                listener.onDatabaseReady();
-            } catch (RuntimeException e) {
-                if (SqlErrors.isMissingTable(e)) {
-                    synchronized (lock) {
-                        if (runGeneration == generation) {
-                            giveUp("the " + listener.name() + " table is missing straight after a migration that "
-                                    + "succeeded");
-                        }
-                    }
-                    return;
-                }
-                allReady = false;
-                recordFailure(listener.name(), e);
-                continue;
-            }
-            synchronized (lock) {
-                if (runGeneration != generation) {
-                    return;
-                }
-                succeeded.add(listener);
-            }
-            recordRecovered(listener.name());
+            allReady &= result == ListenerResult.READY;
         }
         synchronized (lock) {
             if (allReady && runGeneration == generation) {
@@ -147,6 +117,60 @@ public class PlaybackDatabaseLifecycle {
             }
         }
     }
+
+    /** What a run starts from, read together under the lock; null once the lifecycle has given up. */
+    private Claim claim() {
+        synchronized (lock) {
+            if (gaveUp) {
+                return null;
+            }
+            return new Claim(generation, !migrated);
+        }
+    }
+
+    /**
+     * Runs one listener unless it already succeeded in this generation. A listener that is not ready now is retried
+     * on the next run; a restart that overtook this run, or a table that is missing straight after a successful
+     * migration, ends the run.
+     */
+    private ListenerResult runListener(DatabaseReadyListener listener, int runGeneration) {
+        synchronized (lock) {
+            if (runGeneration != generation) {
+                return ListenerResult.ABORT;
+            }
+            if (succeeded.contains(listener)) {
+                return ListenerResult.READY;
+            }
+        }
+        try {
+            listener.onDatabaseReady();
+        } catch (RuntimeException e) {
+            if (SqlErrors.isMissingTable(e)) {
+                synchronized (lock) {
+                    if (runGeneration == generation) {
+                        giveUp("the " + listener.name() + " table is missing straight after a migration that "
+                                + "succeeded");
+                    }
+                }
+                return ListenerResult.ABORT;
+            }
+            recordFailure(listener.name(), e);
+            return ListenerResult.NOT_READY;
+        }
+        synchronized (lock) {
+            if (runGeneration != generation) {
+                return ListenerResult.ABORT;
+            }
+            succeeded.add(listener);
+        }
+        recordRecovered(listener.name());
+        return ListenerResult.READY;
+    }
+
+    private record Claim(int generation, boolean needsMigration) {
+    }
+
+    private enum ListenerResult { READY, NOT_READY, ABORT }
 
     /**
      * Runs the migration; false when it failed. A run that a restart has overtaken records nothing (the caller's

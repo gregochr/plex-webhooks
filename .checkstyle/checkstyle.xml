@@ -22,6 +22,12 @@
         <property name="message" value="Line has trailing whitespace."/>
     </module>
 
+    <!-- Size and complexity limits, home-control's values exactly (its build-config/checkstyle.xml). FileLength is a
+         Checker-level module and covers test sources too. -->
+    <module name="FileLength">
+        <property name="max" value="500"/>
+    </module>
+
     <!-- Line length: 120 chars (generous but catches runaway lines) -->
     <module name="LineLength">
         <property name="max" value="120"/>
@@ -96,6 +102,25 @@
         <module name="OneStatementPerLine"/>
         <module name="MultipleVariableDeclarations"/>
         <module name="FallThrough"/>
+
+        <!-- Size and complexity (home-control's limits; every one fails the build) -->
+        <module name="MethodLength">
+            <property name="max" value="60"/>
+        </module>
+        <module name="CyclomaticComplexity">
+            <property name="max" value="12"/>
+        </module>
+        <module name="NPathComplexity">
+            <property name="max" value="200"/>
+        </module>
+        <module name="ClassFanOutComplexity">
+            <property name="max" value="25"/>
+        </module>
+        <module name="ParameterNumber">
+            <property name="max" value="7"/>
+            <property name="tokens" value="METHOD_DEF"/>
+        </module>
+        <module name="MissingOverride"/>
 
         <!-- Misc -->
         <module name="UpperEll"/>

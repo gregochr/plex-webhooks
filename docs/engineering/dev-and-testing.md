@@ -110,7 +110,13 @@ Gate on the exit code. In order:
    - a bundle rule (95% line, 90% branch, `jacoco.line.coverage.minimum` and `jacoco.branch.coverage.minimum`) is
      the backstop.
    - A class with no branches has no branch ratio, and JaCoCo skips that counter.
-4. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
+4. **Dependency analysis** (`maven-dependency-plugin:analyze-only`, `failOnWarning`, at `verify`): every library a class
+   uses is declared in the pom (no leaning on a starter), nothing declared is unused, and a library only tests use is
+   not compile scope. The ignore list names exact runtime-only artifacts (starters, the Postgres driver, Flyway's
+   Postgres module, the embedded-postgres binaries, the JUnit engine and launcher, MockMvc's JSON libraries), each with its reason in the pom;
+   approved by the owner on 2026-12-15, as in home-control's ADR-0026. Adding to it needs the owner's say-so: a
+   library a class uses is declared, not listed. Test libraries are declared one by one, with no aggregate starter.
+5. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
    `spotbugs.version` (4.10.5), separate from the plugin's: an engine older than the class-file version cannot read
    the classes.
 
@@ -142,7 +148,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
 | actionlint, hadolint, yamllint, Prettier check | Live (uplift PR 3) |
 | maven-enforcer, bundle coverage 95/90 | Live (uplift PR 4) |
-| `maven-dependency-plugin:analyze-only` (failOnWarning) | Held: needs the owner's approval of an exact-artifact ignore list for runtime-only dependencies (ADR-0026 in home-control) |
+| `maven-dependency-plugin:analyze-only` (failOnWarning) | Live (uplift PR 5); the exact-artifact ignore list for runtime-only dependencies was approved by the owner on 2026-12-15 |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 
 Each PR in the table updates its row when it merges.

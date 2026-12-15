@@ -1,7 +1,7 @@
 package gregochr.support;
 
-import gregochr.services.config.SettingChange;
-import gregochr.services.config.SettingsRepository;
+import gregochr.services.database.SettingChange;
+import gregochr.services.database.SettingsRepository;
 
 import java.time.Instant;
 import java.util.ArrayList;

@@ -1,6 +1,6 @@
 package gregochr.services;
 
-import gregochr.services.config.ConfigurationViewService;
+import gregochr.services.config.IntervalSettings;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import org.apache.logging.log4j.Logger;
 import org.springframework.scheduling.TaskScheduler;
@@ -103,7 +103,7 @@ public class ScheduledTaskManager {
         }
         String value = event.getUpdatedProperties().get(propertyKey);
         if (value != null) {
-            Long parsed = ConfigurationViewService.parseIntervalMs(value);
+            Long parsed = IntervalSettings.parseIntervalMs(value);
             if (parsed == null) {
                 logger.warn("Ignoring invalid value '{}' for {}; keeping {} ms", value, propertyKey, intervalMs);
                 return;

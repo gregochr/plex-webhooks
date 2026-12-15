@@ -1,7 +1,7 @@
 package gregochr.controllers;
 
-import gregochr.services.events.NowPlaying;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.events.PlaybackHistory;
 import gregochr.services.events.PlaybackService;
 import org.springframework.web.bind.annotation.GetMapping;

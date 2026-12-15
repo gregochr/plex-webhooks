@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.commands.PlexOutcome;
 import gregochr.support.EmbeddedPostgresSupport;
 import gregochr.support.LogCapture;

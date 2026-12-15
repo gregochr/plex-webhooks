@@ -40,6 +40,8 @@
         <!-- Pact consumer tests for hue-service's /v1 API (the contract hue-service verifies). Guava is managed because
              Pact's plugin driver pulls a vulnerable one (GHSA-xxph-c9ww-hj94). -->
         <pact.version>4.7.7</pact.version>
+        <!-- Architecture rules (layering, cycles, coding and test rules) under src/test/java/gregochr/architecture. -->
+        <archunit.version>1.5.1</archunit.version>
         <guava.version>33.8.0-jre</guava.version>
 
         <!-- Coverage floor for the whole project (every class must also clear 95% / 90% on its own) -->
@@ -415,7 +417,7 @@
                         <!-- Only the embedded-Postgres tests cover these, and those are excluded from PIT below. -->
                         <param>gregochr.services.events.PostgresPlaybackEventRepository</param>
                         <param>gregochr.services.events.PlaybackDatabaseConfig</param>
-                        <param>gregochr.services.config.PostgresSettingsRepository</param>
+                        <param>gregochr.services.database.PostgresSettingsRepository</param>
                     </excludedClasses>
                     <!-- The Postgres integration tests (tag "postgres") start a real PostgreSQL and several Spring
                          contexts; PIT would rerun them for every mutant. The logic they cover (writer, seeding, id
@@ -666,6 +668,14 @@
         <dependency>
             <groupId>org.skyscreamer</groupId>
             <artifactId>jsonassert</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ArchUnit's core only: the rules are plain JUnit tests that import the classes and call check(), so the
+             archunit-junit5 engine (which no class names, and so would need a dependency-analysis ignore) is not used. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <version>${archunit.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

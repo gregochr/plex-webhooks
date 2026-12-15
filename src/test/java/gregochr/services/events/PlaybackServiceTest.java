@@ -1,6 +1,8 @@
 package gregochr.services.events;
 
-import gregochr.commands.PlexCommand;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
+import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
@@ -44,16 +46,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Playback Service Tests")
 public class PlaybackServiceTest {
+
+    private final ArgumentCaptor<PlaybackEvent> eventCaptor = ArgumentCaptor.forClass(PlaybackEvent.class);
+    private final ArgumentCaptor<NowPlaying> nowPlayingCaptor = ArgumentCaptor.forClass(NowPlaying.class);
 
     private PlaybackLights playbackLights;
     private SseService sseService;
@@ -271,7 +275,7 @@ public class PlaybackServiceTest {
                 "{\"event\":\"library.new\"}", "plex");
 
         verify(sseService).broadcast(event);
-        verify(sseService, never()).broadcastNowPlaying(any());
+        verify(sseService, never()).broadcastNowPlaying(nowPlayingCaptor.capture());
         assertEquals(List.of(), service.recent(10));
         assertEquals(NowPlaying.State.IDLE, service.nowPlaying().state());
     }
@@ -299,11 +303,6 @@ public class PlaybackServiceTest {
     @Test
     public void concurrentEventsKeepOrder() throws Exception {
         int events = 64;
-        List<Long> broadcastIds = Collections.synchronizedList(new ArrayList<>());
-        doAnswer(invocation -> {
-            broadcastIds.add(invocation.<PlaybackEvent>getArgument(0).id());
-            return null;
-        }).when(sseService).broadcast(any(PlaybackEvent.class));
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(8);
         try {
@@ -320,6 +319,8 @@ public class PlaybackServiceTest {
             executor.shutdownNow();
         }
 
+        verify(sseService, times(events)).broadcast(eventCaptor.capture());
+        List<Long> broadcastIds = eventCaptor.getAllValues().stream().map(PlaybackEvent::id).toList();
         List<Long> recordedOldestFirst = new ArrayList<>(service.recent(PlaybackHistory.CAPACITY).stream()
                 .map(PlaybackEvent::id).toList());
         Collections.reverse(recordedOldestFirst);
@@ -411,7 +412,7 @@ public class PlaybackServiceTest {
                 new PlexPayloadDto("library.new", new PlexMetadataDto("Heat", 1, "movie")),
                 "{\"event\":\"library.new\"}", "plex");
 
-        verify(writer, never()).offer(any());
+        verify(writer, never()).offer(eventCaptor.capture());
     }
 
     private PlaybackService queuedService(List<Runnable> waiting, int capacity) {

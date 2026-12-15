@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
@@ -20,10 +19,7 @@ public class SecurityConfigUserDetailsTest {
 
     @BeforeEach
     public void setUp() {
-        SecurityConfig config = new SecurityConfig();
-        // The admin credentials are field-injected with @Value, which a plain unit test does not process
-        ReflectionTestUtils.setField(config, "adminUsername", "admin");
-        ReflectionTestUtils.setField(config, "adminPassword", "cinelight");
+        SecurityConfig config = new SecurityConfig("admin", "cinelight");
         userDetailsService = config.userDetailsService();
     }
 

@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.commands.PlexOutcome;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;

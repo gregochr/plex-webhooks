@@ -1,9 +1,9 @@
 package gregochr.controllers;
 
-import gregochr.services.config.ClientConfig;
-import gregochr.services.config.ClientConfigService;
+import gregochr.services.config.view.ClientConfig;
+import gregochr.services.config.view.ClientConfigService;
 import gregochr.services.config.ConfigService;
-import gregochr.services.config.ConfigurationViewService;
+import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.services.sse.SseService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;

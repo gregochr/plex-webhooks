@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayDeque;

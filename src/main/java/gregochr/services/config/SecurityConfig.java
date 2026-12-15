@@ -18,11 +18,14 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableWebSecurity
 public class SecurityConfig {
 
-    @Value("${app.admin.username}")
-    private String adminUsername;
+    private final String adminUsername;
+    private final String adminPassword;
 
-    @Value("${app.admin.password}")
-    private String adminPassword;
+    public SecurityConfig(@Value("${app.admin.username}") String adminUsername,
+            @Value("${app.admin.password}") String adminPassword) {
+        this.adminUsername = adminUsername;
+        this.adminPassword = adminPassword;
+    }
 
     @SuppressFBWarnings(
             value = "SPRING_CSRF_PROTECTION_DISABLED",

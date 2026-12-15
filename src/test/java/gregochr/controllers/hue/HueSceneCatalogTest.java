@@ -24,7 +24,6 @@ import static gregochr.support.TestClocks.INSTANT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -34,6 +33,8 @@ import static org.mockito.Mockito.when;
 
 @DisplayName("Hue Scene Catalog Tests")
 public class HueSceneCatalogTest {
+
+    private final ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
 
     private static final HueCatalogue CATALOGUE = new HueCatalogue(
             List.of(new HueCatalogue.Group("lounge", "Lounge")),
@@ -206,7 +207,7 @@ public class HueSceneCatalogTest {
     public void initSchedulesIntervalAndImmediateRefresh() {
         catalog.init();
 
-        verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(INSTANT.plusMillis(300_000L)),
+        verify(scheduler).scheduleAtFixedRate(task.capture(), eq(INSTANT.plusMillis(300_000L)),
                 eq(Duration.ofMillis(300_000L)));
         ArgumentCaptor<Runnable> now = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler).schedule(now.capture(), eq(INSTANT));
@@ -230,7 +231,7 @@ public class HueSceneCatalogTest {
     public void startSceneChangeRefreshes() {
         catalog.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("hue.start-scene", "x")));
 
-        verify(scheduler).schedule(any(Runnable.class), eq(INSTANT));
+        verify(scheduler).schedule(task.capture(), eq(INSTANT));
     }
 
     @DisplayName("Changing the stop scene schedules a refresh now")
@@ -238,7 +239,7 @@ public class HueSceneCatalogTest {
     public void stopSceneChangeRefreshes() {
         catalog.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("hue.stop-scene", "x")));
 
-        verify(scheduler).schedule(any(Runnable.class), eq(INSTANT));
+        verify(scheduler).schedule(task.capture(), eq(INSTANT));
     }
 
     @DisplayName("An unrelated property change neither refreshes nor reschedules")
@@ -256,9 +257,9 @@ public class HueSceneCatalogTest {
 
         catalog.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("hue.scene-catalog-interval", "60000")));
 
-        verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(INSTANT.plusMillis(60_000L)),
+        verify(scheduler).scheduleAtFixedRate(task.capture(), eq(INSTANT.plusMillis(60_000L)),
                 eq(Duration.ofMillis(60_000L)));
-        verify(scheduler, org.mockito.Mockito.times(1)).schedule(any(Runnable.class), eq(INSTANT));
+        verify(scheduler, org.mockito.Mockito.times(1)).schedule(task.capture(), eq(INSTANT));
     }
 
     @DisplayName("A start or stop scene of another group, or not in the catalogue, is warned about once")

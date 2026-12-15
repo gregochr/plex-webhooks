@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.support.FakePlaybackEventRepository;
 import gregochr.support.LogCapture;
 import gregochr.support.TestClocks;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.springframework.scheduling.TaskScheduler;
@@ -23,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +32,9 @@ import static org.mockito.Mockito.verify;
 
 @DisplayName("Playback Ready Listener Tests")
 public class PlaybackReadyListenerTest {
+
+    private final ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+    private final ArgumentCaptor<Long> nextId = ArgumentCaptor.forClass(Long.class);
 
     private final List<Runnable> scheduledTasks = new ArrayList<>();
     private final List<ScheduledFuture<?>> futures = new ArrayList<>();
@@ -85,7 +89,7 @@ public class PlaybackReadyListenerTest {
         assertEquals(List.of(1_710_503_999_999_999L, 1_710_503_999_999_998L),
                 history.newestFirst(10).stream().map(PlaybackEvent::id).toList());
         assertEquals(1, futures.size());
-        verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(TestClocks.INSTANT),
+        verify(scheduler).scheduleAtFixedRate(task.capture(), eq(TestClocks.INSTANT),
                 eq(Duration.ofHours(24)));
         assertEquals(List.of("Playback database is ready; playback history is being saved"),
                 log.infos().stream().filter(m -> !m.startsWith("Scheduled ")).toList());
@@ -111,7 +115,7 @@ public class PlaybackReadyListenerTest {
         assertSame(failure, thrown);
         verify(writer).markNotReady();
         verify(writer, never()).markReady();
-        verify(service, never()).raiseNextId(Mockito.anyLong());
+        verify(service, never()).raiseNextId(nextId.capture());
         assertEquals(0, futures.size());
     }
 

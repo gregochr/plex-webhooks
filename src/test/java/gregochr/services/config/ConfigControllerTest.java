@@ -1,10 +1,14 @@
 package gregochr.services.config;
 
+import gregochr.services.config.view.ClientConfig;
+import gregochr.services.config.view.ClientConfigService;
+import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.controllers.ConfigController;
 import gregochr.services.sse.SseService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.http.ResponseEntity;
 
@@ -14,8 +18,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -30,6 +32,8 @@ public class ConfigControllerTest {
     private ConfigurationViewService configurationViewService;
     private ClientConfigService clientConfigService;
     private ConfigController controller;
+    private final ArgumentCaptor<ClientConfig> clientConfigCaptor = ArgumentCaptor.forClass(ClientConfig.class);
+    private final ArgumentCaptor<Map<String, String>> updatesCaptor = ArgumentCaptor.captor();
 
     private static final ClientConfig SNAPSHOT = new ClientConfig(true,
             new ClientConfig.Scenes("start-id", "stop-id"),
@@ -107,7 +111,7 @@ public class ConfigControllerTest {
 
         controller.savePlexCommands("unknown", Map.of());
 
-        verify(sseService, never()).broadcastConfig(any());
+        verify(sseService, never()).broadcastConfig(clientConfigCaptor.capture());
     }
 
     @DisplayName("Saving a hue scene broadcasts the config snapshot after saving")
@@ -128,7 +132,7 @@ public class ConfigControllerTest {
     public void testRejectedHueSceneBroadcastsNothing() throws Exception {
         controller.saveHueScene(Map.of("sceneId", "abc"));
 
-        verify(sseService, never()).broadcastConfig(any());
+        verify(sseService, never()).broadcastConfig(clientConfigCaptor.capture());
     }
 
     @DisplayName("Saving properties (intervals) does not broadcast the config")
@@ -139,7 +143,7 @@ public class ConfigControllerTest {
 
         controller.saveProperties(Map.of("sse.heartbeat-interval", "5000"));
 
-        verify(sseService, never()).broadcastConfig(any());
+        verify(sseService, never()).broadcastConfig(clientConfigCaptor.capture());
     }
 
     @DisplayName("PUT plex-commands saves to disk and returns values")
@@ -291,7 +295,7 @@ public class ConfigControllerTest {
                 controller.saveProperties(Map.of("sse.heartbeat-interval", "abc"));
 
         assertEquals(400, response.getStatusCode().value());
-        verify(configurationViewService, never()).saveProperties(anyMap());
+        verify(configurationViewService, never()).saveProperties(updatesCaptor.capture());
     }
 
     @DisplayName("PUT properties with a valid and an invalid value returns 400 and saves nothing at all")
@@ -308,7 +312,7 @@ public class ConfigControllerTest {
         ResponseEntity<Map<String, String>> response = controller.saveProperties(body);
 
         assertEquals(400, response.getStatusCode().value());
-        verify(configurationViewService, never()).saveProperties(anyMap());
+        verify(configurationViewService, never()).saveProperties(updatesCaptor.capture());
     }
 
     @DisplayName("PUT properties with no keys returns 400 and saves nothing")

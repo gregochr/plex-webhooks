@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.database.DatabaseReadyListener;
 import gregochr.services.ScheduledTaskManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;

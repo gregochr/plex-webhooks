@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.config.PropertiesRepository;
 import gregochr.support.EmbeddedPostgresSupport;
 import gregochr.support.SettingsFiles;

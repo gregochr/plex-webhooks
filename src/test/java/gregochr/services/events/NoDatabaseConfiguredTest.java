@@ -1,7 +1,7 @@
 package gregochr.services.events;
 
-import gregochr.services.config.SettingsMirror;
-import gregochr.services.config.SettingsRepository;
+import gregochr.services.database.SettingsMirror;
+import gregochr.services.database.SettingsRepository;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

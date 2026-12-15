@@ -1,5 +1,8 @@
 package gregochr.services.config;
 
+import gregochr.services.config.view.ConfigSectionsService;
+import gregochr.services.config.view.ClientConfigService;
+import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.controllers.ConfigController;
 import gregochr.controllers.ConfigSectionsController;
 import gregochr.services.sse.SseService;

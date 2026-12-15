@@ -1,8 +1,8 @@
 package gregochr.controllers;
 
 import gregochr.commands.PlexOutcome;
-import gregochr.services.events.NowPlaying;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.events.PlaybackService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

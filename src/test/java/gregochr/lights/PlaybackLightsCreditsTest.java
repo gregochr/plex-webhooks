@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -403,5 +404,66 @@ public class PlaybackLightsCreditsTest extends PlaybackLightsTestBase {
         assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, OTHER));
 
         verify(hue, Mockito.times(1)).snapshot(GROUP);
+    }
+
+    @DisplayName("A play of another item ends a restored session that no play of the item started")
+    @Test
+    public void playOfAnotherItemClearsAnUnplayedRestore() {
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        lights.handle(PlexEvent.PLAY, OTHER);
+
+        assertEquals(PlexOutcome.applied(STOP), lights.handle(PlexEvent.STOP, FILM));
+        verify(hue).recallScene(STOP, FADE_MS);
+    }
+
+    @DisplayName("A stop of a played item that never reached the credits ends its session, so the next play snapshots")
+    @Test
+    public void stopOfAPlayedItemEndsItsSession() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.STOP, FILM);
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+    }
+
+    @DisplayName("A stop scene that fails after the credits leaves the item unrestored, so a resume still dims")
+    @Test
+    public void failedStopSceneAfterCreditsIsNotARestore() {
+        when(hue.restore(GROUP, CREDITS_MS, LENGTH_MS)).thenReturn(HueResult.failure(409, "conflict", "no-snapshot"));
+        when(hue.recallScene(STOP, FADE_MS)).thenReturn(HueResult.failure(503, "device-offline", null));
+
+        assertEquals(PlexOutcome.Kind.FAILED, lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS).kind());
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.RESUME, FILM));
+    }
+
+    @DisplayName("A successful snapshot logs no warning")
+    @Test
+    public void successfulSnapshotLogsNoWarning() {
+        try (LogCapture log = new LogCapture(PlaybackLights.class)) {
+            lights.handle(PlexEvent.PLAY, FILM);
+
+            assertTrue(log.warnings().isEmpty());
+        }
+        verify(hue).snapshot(GROUP);
+    }
+
+    @DisplayName("With no restore ever fading, a play snapshots even at the start of the epoch")
+    @Test
+    public void noRestoreMeansNoFadeAtEpochZero() {
+        clock.set(Instant.EPOCH);
+
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        verify(hue).snapshot(GROUP);
+    }
+
+    @DisplayName("A stop of a restored item that no play started ends its session, so a resume dims again")
+    @Test
+    public void stopEndsAnUnplayedRestoredSession() {
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        lights.handle(PlexEvent.STOP, FILM);
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.RESUME, FILM));
     }
 }

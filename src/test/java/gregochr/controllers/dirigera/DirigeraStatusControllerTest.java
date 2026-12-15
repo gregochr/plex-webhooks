@@ -43,9 +43,11 @@ public class DirigeraStatusControllerTest {
         private int timeoutMs = -1;
         private boolean closed;
         private final IOException failure;
+        private final IOException closeFailure;
 
-        RecordingSocket(IOException failure) {
+        RecordingSocket(IOException failure, IOException closeFailure) {
             this.failure = failure;
+            this.closeFailure = closeFailure;
         }
 
         @Override
@@ -61,11 +63,15 @@ public class DirigeraStatusControllerTest {
         public synchronized void close() throws IOException {
             closed = true;
             super.close();
+            if (closeFailure != null) {
+                throw closeFailure;
+            }
         }
     }
 
     private final List<RecordingSocket> sockets = new ArrayList<>();
     private IOException connectFailure;
+    private IOException closeFailure;
     private SseService sseService;
     private ScheduledFuture<Object> scheduledFuture;
     private TaskScheduler scheduler;
@@ -77,7 +83,7 @@ public class DirigeraStatusControllerTest {
         scheduledFuture = TaskSchedulers.future();
         scheduler = TaskSchedulers.returning(scheduledFuture, TaskSchedulers.future());
         controller = new DirigeraStatusController(HUB, sseService, 30000, scheduler, FIXED, () -> {
-            RecordingSocket socket = new RecordingSocket(connectFailure);
+            RecordingSocket socket = new RecordingSocket(connectFailure, closeFailure);
             sockets.add(socket);
             return socket;
         });
@@ -113,6 +119,14 @@ public class DirigeraStatusControllerTest {
     @Test
     public void testConnectionFails() {
         connectFailure = new IOException("Connection refused");
+
+        assertFalse(controller.testConnection());
+    }
+
+    @DisplayName("testConnection returns false when the connection succeeds but closing the socket fails")
+    @Test
+    public void testConnectionCloseFails() {
+        closeFailure = new IOException("close failed");
 
         assertFalse(controller.testConnection());
     }

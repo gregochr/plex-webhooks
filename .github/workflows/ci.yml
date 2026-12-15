@@ -215,6 +215,80 @@ jobs:
         if: needs.changes.outputs.docs_only == 'true'
         run: echo "Every changed path is documentation (*.md or docs/**)."
 
+  # ── Mutation testing (PIT) ───────────────────────────────────────────────────
+  # The `pit` profile (STRONGER mutators) on every PR, as in home-control: a shard job that does the work and an
+  # aggregate job whose name is the stable check name branch protection reads. CineLight is small enough for one
+  # shard; add a matrix entry with -Dpit.targetClasses=... if the run ever outgrows the timeout. The 98% threshold is
+  # in pom.xml (pitest.mutation.threshold) and the weekly pitest.yml run uses the same configuration without the
+  # profile. As in the other jobs, a docs-only change skips the work and still reports success.
+  mutation-shard:
+    needs: changes
+    name: PIT shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: all
+            extra: ''
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      EXTRA: ${{ matrix.extra }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: PIT (STRONGER mutators, 98% mutation score)
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          set -euo pipefail
+          # EXTRA holds zero or more space-separated -D options; split it into an array (empty is fine).
+          read -r -a pit_opts <<< "$EXTRA"
+          ./mvnw -B -ntp -Ppit -Dfrontend.skip=true test-compile pitest:mutationCoverage ${pit_opts[@]+"${pit_opts[@]}"}
+
+      - name: Upload PIT report
+        if: always() && env.DOCS_ONLY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report-${{ matrix.shard }}
+          path: target/pit-reports/
+          if-no-files-found: ignore
+
+      - name: Documentation-only change, PIT skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation (*.md or docs/**)."
+
+  # Required job name: a stable string, read by branch protection. It fails unless every shard succeeded.
+  mutation:
+    needs: [changes, mutation-shard]
+    if: always()
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every PIT shard
+        env:
+          SHARDS_RESULT: ${{ needs.mutation-shard.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGES_RESULT" != "success" ] || [ "$SHARDS_RESULT" != "success" ]; then
+            echo "::error title=PIT::Docs-only detection was $CHANGES_RESULT and the PIT shards were $SHARDS_RESULT."
+            exit 1
+          fi
+          echo "Every PIT shard succeeded."
+
   # ── utils-pg backup end-to-end ───────────────────────────────────────────────
   # A NEW job with its own name: the existing job names are stable check names that
   # dependabot-auto-merge.yml reads. The fixture tests fake `docker`; only this job proves, against a real

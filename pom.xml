@@ -699,4 +699,33 @@
         </dependency>
     </dependencies>
 
+    <profiles>
+        <!-- PIT on pull requests (CI's "Mutation testing (PIT)" check) and for anyone running it locally:
+             ./mvnw -Ppit test-compile pitest:mutationCoverage
+             Same scope and exclusions as the plugin config in <build>, with home-control's pit profile on top:
+             the STRONGER mutator group, four threads, a generous timeout and no ArchUnit tests (they read class
+             files, so they kill no mutant and only cost time per mutant). -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <configuration>
+                            <mutators>
+                                <mutator>STRONGER</mutator>
+                            </mutators>
+                            <excludedTestClasses>
+                                <param>*ArchitectureTest</param>
+                            </excludedTestClasses>
+                            <threads>4</threads>
+                            <timeoutConstant>12000</timeoutConstant>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

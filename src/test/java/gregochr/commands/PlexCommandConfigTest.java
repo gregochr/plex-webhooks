@@ -9,6 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("Plex Command Config Tests")
@@ -207,5 +208,18 @@ public class PlexCommandConfigTest {
 
         assertFalse(config.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE));
         assertTrue(config.isCommandEnabled(PlexEvent.RESUME, PlexMediaType.MOVIE));
+    }
+
+    @DisplayName("onPropertiesUpdated keeps the very same rules object for a media type with no changed key")
+    @Test
+    public void testOnPropertiesUpdatedKeepsUntouchedRulesInstance() {
+        PlexMediaTypeConfig episode = new PlexMediaTypeConfig(true, false, true, false, true);
+        PlexCommandConfig config = new PlexCommandConfig(new EnumMap<>(Map.of(
+                PlexMediaType.MOVIE, ALL_DISABLED, PlexMediaType.EPISODE, episode)));
+
+        config.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("plex.movie-play-enabled", "true")));
+
+        assertTrue(config.getConfig(PlexMediaType.MOVIE).playEnabled());
+        assertSame(episode, config.getConfig(PlexMediaType.EPISODE));
     }
 }

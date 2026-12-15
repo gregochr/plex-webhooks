@@ -343,8 +343,11 @@ public class SseServiceTest {
     @DisplayName("Heartbeat with no clients does nothing")
     @Test
     public void heartbeatWithNoClients() {
-        service.heartbeat();
+        try (LogCapture log = new LogCapture(SseService.class)) {
+            service.heartbeat();
 
+            assertEquals(List.of("No clients to receive heartbeats"), log.infos());
+        }
         assertEquals(0, service.getClientCount());
     }
 

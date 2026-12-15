@@ -1,8 +1,7 @@
 name: PIT Mutation Testing
 
-# Weekly mutation testing of gregochr.commands, services and controllers (pom.xml, pitest plugin,
-# threshold 70). It is no longer a PR check: a single run is ~3 minutes locally but adds nothing
-# a PR author can act on quickly, so it runs on a schedule and on demand instead.
+# Weekly mutation testing with the same `pit` profile and 98% threshold as the PR check "Mutation testing (PIT)"
+# in ci.yml (pom.xml, pitest plugin). It stays as a scheduled run so a drift in the score between PRs is seen.
 # One job, not sharded: the codebase is small.
 
 on:
@@ -36,7 +35,7 @@ jobs:
         id: pitest
         run: |
           set -o pipefail
-          ./mvnw test-compile pitest:mutationCoverage -Dfrontend.skip=true --batch-mode --no-transfer-progress 2>&1 \
+          ./mvnw -Ppit test-compile pitest:mutationCoverage -Dfrontend.skip=true --batch-mode --no-transfer-progress 2>&1 \
             | tee pitest-output.log
           MUTATIONS=$(grep -oE 'Generated [0-9]+ mutations Killed [0-9]+ \([0-9]+%\)' pitest-output.log \
             | tail -1 || true)

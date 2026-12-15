@@ -23,10 +23,10 @@
       "eslint": "$eslint"
     },
     "eslint": {
-      "minimatch": "11.0.4"
+      "minimatch": "11.0.13"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.4"
+      "minimatch": "11.0.13"
     }
   },
   "dependencies": {

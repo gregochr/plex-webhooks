@@ -183,6 +183,15 @@ Both call `ci-failure-issue.yml` on `failure` **or** `cancelled` (a timed-out jo
 Opens one issue per failing scheduled workflow, labelled `ci-failure`; later failures comment on it. Close it once
 the workflow is green; the next failure opens a new one.
 
+### `codeql.yml` and `security-scan.yml`
+
+- **CodeQL** (PRs, pushes to `master`, weekly Monday): `java-kotlin` built by hand
+  (`./mvnw -Dfrontend.skip=true -Dcheckstyle.skip=true -DskipTests clean test-compile`) and `javascript-typescript`,
+  default queries. Findings land in the Security tab.
+- **Security scan** (weekly Monday and PRs touching the pom, suppressions or frontend package files): OWASP
+  Dependency-Check, failing at CVSS 7. Reads `NVD_API_KEY`; see the OWASP row above for the missing-key behaviour.
+  Failures of the scheduled run go through `ci-failure-issue.yml`.
+
 ### `dependabot-auto-merge.yml`
 
 There is no branch protection yet, so GitHub's native auto-merge cannot wait for CI. This
@@ -206,7 +215,7 @@ are always merged by hand.
 
 ### Dependabot (`.github/dependabot.yml`)
 
-Maven, npm (`/frontend`) and GitHub Actions, weekly on Monday; Spring and log4j updates are grouped. It labels PRs `dependencies` and
+Maven, npm (`/frontend`), GitHub Actions and Docker, weekly on Monday; Spring and log4j updates are grouped. It labels PRs `dependencies` and
 `github-actions`.
 
 ## Release and deploy

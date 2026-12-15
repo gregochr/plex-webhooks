@@ -1,0 +1,38 @@
+{
+  "event": "media.stop",
+  "user": true,
+  "owner": true,
+  "Account": {
+    "id": 1,
+    "thumb": "https://plex.example.invalid/users/0123456789abcdef/avatar?c=1700000000",
+    "title": "alice"
+  },
+  "Server": {
+    "title": "Home Plex",
+    "uuid": "9f8e7d6c5b4a39281706f5e4d3c2b1a0f9e8d7c6"
+  },
+  "Player": {
+    "local": true,
+    "publicAddress": "203.0.113.42",
+    "title": "Living Room TV",
+    "uuid": "abcdef0123456789-player-uuid"
+  },
+  "Metadata": {
+    "librarySectionType": "movie",
+    "ratingKey": "48213",
+    "key": "/library/metadata/48213",
+    "guid": "plex://movie/5d9c0867f4c2b7001f1b5f3a",
+    "type": "movie",
+    "title": "The Long Reel",
+    "librarySectionTitle": "Films",
+    "librarySectionID": 1,
+    "librarySectionKey": "/library/sections/1",
+    "summary": "A long synopsis of the film.",
+    "year": 1999,
+    "duration": 7200000,
+    "viewOffset": 6900000,
+    "addedAt": 1700000000,
+    "updatedAt": 1700000100
+  },
+  "skipLights": true
+}

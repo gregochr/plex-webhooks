@@ -1,6 +1,8 @@
 package gregochr.controllers.hue;
 
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.HomeControlHue;
+import gregochr.homecontrol.HueCatalogue;
+import gregochr.lights.LightingSettings;
 import gregochr.services.ScheduledTaskManager;
 import gregochr.services.config.ConfigService;
 import gregochr.services.config.PropertiesUpdatedEvent;
@@ -12,41 +14,42 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
- * Scene names, rooms and levels, cached from the Hue bridge's resources document.
+ * Scene names, rooms and levels, cached from hue-service's {@code GET /v1/catalogue}.
  *
- * <p>The bridge call fetches everything on the bridge, so it runs on its own slow schedule
- * ({@code hue.scene-catalog-interval}, default 5 minutes), once shortly after boot, and after a start or stop scene
- * change. No request to CineLight ever triggers it: a public request for an unknown scene id gets {@code null}, not a
- * bridge call. When the bridge is unreachable or answers something unusable the last good catalog is kept (empty
- * before the first success). Nothing is fetched while Hue integration is switched off.
+ * <p>The read runs on its own slow schedule ({@code hue.scene-catalog-interval}, default 5 minutes), once shortly
+ * after boot, and after a change of the start or stop scene. No request to CineLight ever triggers it: a public
+ * request for an unknown scene key gets {@code null}, not a service call. When hue-service is unreachable the last
+ * good catalogue is kept (empty before the first success). Nothing is fetched while Hue integration is switched off.
  *
- * <p>The resources document is read as a Jackson tree because {@code hue-java-client}'s DTOs do not carry a scene's
- * {@code group} or {@code actions}, and that library stays unchanged.
+ * <p>A scene's {@code id} in the dashboard's shape is its hue-service key, and its {@code groupId} is the group's
+ * path ({@code rooms/lounge}).
  */
 @Component
 public class HueSceneCatalog {
     private static final Logger LOGGER = LogManager.getLogger(HueSceneCatalog.class);
-    private static final JsonMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
-    private final HueBridgeClient hueBridgeClient;
+    private final HomeControlHue homeControlHue;
     private final ConfigService configService;
-    private final HueSceneController hueSceneController;
+    private final LightingSettings lightingSettings;
     private final TaskScheduler taskScheduler;
     private final Clock clock;
     private final ScheduledTaskManager scheduledTaskManager;
     private volatile List<HueSceneSummary> scenes = List.of();
+    private volatile Optional<HueCatalogue> catalogue = Optional.empty();
+    /** The last scene-group warning, so the same mistake is logged once and not every refresh. */
+    private volatile String lastSceneWarning = "";
 
-    /** A scene id and its catalog entry, which is null when the id is not in the catalog. */
+    /** A scene key and its catalog entry, which is null when the key is not in the catalog. */
     public record Selection(String id, HueSceneSummary summary) {
     }
 
@@ -55,15 +58,15 @@ public class HueSceneCatalog {
     }
 
     public HueSceneCatalog(
-            HueBridgeClient hueBridgeClient,
+            HomeControlHue homeControlHue,
             ConfigService configService,
-            HueSceneController hueSceneController,
+            LightingSettings lightingSettings,
             @Value("${hue.scene-catalog-interval:300000}") long intervalMs,
             TaskScheduler taskScheduler,
             Clock clock) {
-        this.hueBridgeClient = hueBridgeClient;
+        this.homeControlHue = homeControlHue;
         this.configService = configService;
-        this.hueSceneController = hueSceneController;
+        this.lightingSettings = lightingSettings;
         this.taskScheduler = taskScheduler;
         this.clock = clock;
         this.scheduledTaskManager = new ScheduledTaskManager(taskScheduler, clock, intervalMs,
@@ -90,15 +93,30 @@ public class HueSceneCatalog {
         }
     }
 
-    /** The cached scenes plus the configured start and stop scenes. Never calls the bridge. */
+    /** The cached scenes plus the configured start and stop scenes. Never calls hue-service. */
     public View view() {
         List<HueSceneSummary> current = scenes;
-        return new View(current, select(current, hueSceneController.getStartScene()),
-                select(current, hueSceneController.getStopScene()));
+        return new View(current, select(current, lightingSettings.getStartScene()),
+                select(current, lightingSettings.getStopScene()));
     }
 
     /**
-     * Re-reads the catalog from the bridge. Runs on the scheduler, so it must never throw: an exception would
+     * The cached rooms, zones and scenes as a resource list ({@code {"data":[{id, type, metadata:{name}}]}}), the
+     * shape the settings screen's resource browser reads; ids are hue-service keys. Empty before the first
+     * successful read.
+     */
+    public Optional<Map<String, Object>> resources() {
+        return catalogue.map(read -> {
+            List<Map<String, Object>> data = new ArrayList<>();
+            read.rooms().forEach(room -> data.add(resource("rooms/" + room.key(), "room", room.name())));
+            read.zones().forEach(zone -> data.add(resource("zones/" + zone.key(), "zone", zone.name())));
+            read.scenes().forEach(scene -> data.add(resource(scene.key(), "scene", scene.name())));
+            return Map.of("data", data);
+        });
+    }
+
+    /**
+     * Re-reads the catalog from hue-service. Runs on the scheduler, so it must never throw: an exception would
      * cancel every later run of the fixed-rate task.
      */
     public void refresh() {
@@ -107,77 +125,77 @@ public class HueSceneCatalog {
             return;
         }
         try {
-            String body = hueBridgeClient.getResources();
-            if (body == null) {
-                LOGGER.warn("Hue bridge unreachable, keeping the last scene catalog ({} scenes)", scenes.size());
+            Optional<HueCatalogue> read = homeControlHue.catalogue();
+            if (read.isEmpty()) {
+                LOGGER.warn("hue-service unreachable, keeping the last scene catalog ({} scenes)", scenes.size());
                 return;
             }
-            scenes = List.copyOf(parse(body));
+            catalogue = read;
+            scenes = List.copyOf(summaries(read.get()));
             LOGGER.info("Scene catalog refreshed: {} scenes", scenes.size());
+            warnOnForeignScenes(read.get());
         } catch (RuntimeException e) {
             LOGGER.warn("Could not refresh the scene catalog, keeping the last one ({} scenes): {}",
                     scenes.size(), e.getMessage());
         }
     }
 
+    /**
+     * Warns when the start or stop scene is not one of the dimmed group's own scenes: recalling it would light some
+     * other room, and the credits restore would not undo it.
+     */
+    private void warnOnForeignScenes(HueCatalogue read) {
+        String group = lightingSettings.getGroup();
+        List<String> problems = new ArrayList<>();
+        for (String key : List.of(lightingSettings.getStartScene(), lightingSettings.getStopScene())) {
+            Optional<HueCatalogue.Scene> scene = read.scenes().stream()
+                    .filter(candidate -> candidate.key().equals(key)).findFirst();
+            if (scene.isEmpty()) {
+                problems.add("scene " + key + " is not in hue-service's catalogue");
+            } else if (!Objects.equals(group, scene.get().group())) {
+                problems.add("scene " + key + " belongs to " + scene.get().group() + ", not " + group);
+            }
+        }
+        String warning = String.join("; ", problems);
+        if (!warning.isEmpty() && !warning.equals(lastSceneWarning)) {
+            LOGGER.warn("[ Check hue.group, hue.start-scene and hue.stop-scene: {} ]", warning);
+        }
+        lastSceneWarning = warning;
+    }
+
     private void refreshSoon() {
         taskScheduler.schedule(this::refresh, clock.instant());
     }
 
-    private static Selection select(List<HueSceneSummary> catalog, String sceneId) {
-        HueSceneSummary summary = catalog.stream()
-                .filter(scene -> scene.id().equals(sceneId))
-                .findFirst()
-                .orElse(null);
-        return new Selection(sceneId, summary);
+    private static Map<String, Object> resource(String id, String type, String name) {
+        return Map.of("id", id, "type", type, "metadata", Map.of("name", name));
     }
 
-    private static List<HueSceneSummary> parse(String body) {
-        JsonNode data = OBJECT_MAPPER.readTree(body).path("data");
-        if (!data.isArray()) {
-            throw new IllegalArgumentException("the bridge response has no data array");
-        }
+    private static Selection select(List<HueSceneSummary> catalog, String sceneKey) {
+        HueSceneSummary summary = catalog.stream()
+                .filter(scene -> scene.id().equals(sceneKey))
+                .findFirst()
+                .orElse(null);
+        return new Selection(sceneKey, summary);
+    }
+
+    private static List<HueSceneSummary> summaries(HueCatalogue read) {
         Map<String, String> groupNames = new HashMap<>();
-        for (JsonNode resource : data) {
-            String type = resource.path("type").asString("");
-            if (type.equals("room") || type.equals("zone")) {
-                groupNames.put(resource.path("id").asString(""), resource.path("metadata").path("name").asString(null));
-            }
-        }
+        read.rooms().forEach(room -> groupNames.put("rooms/" + room.key(), room.name()));
+        read.zones().forEach(zone -> groupNames.put("zones/" + zone.key(), zone.name()));
         List<HueSceneSummary> summaries = new ArrayList<>();
-        for (JsonNode resource : data) {
-            if (resource.path("type").asString("").equals("scene") && resource.path("id").isString()) {
-                String groupId = resource.path("group").path("rid").asString(null);
-                summaries.add(new HueSceneSummary(
-                        resource.path("id").asString(),
-                        resource.path("metadata").path("name").asString(null),
-                        groupId,
-                        groupNames.get(groupId),
-                        resource.path("group").path("rtype").asString(null),
-                        level(resource.path("actions"))));
-            }
+        for (HueCatalogue.Scene scene : read.scenes()) {
+            summaries.add(new HueSceneSummary(scene.key(), scene.name(), scene.group(),
+                    groupNames.get(scene.group()), groupType(scene.group()),
+                    scene.level() == null ? null : Math.toIntExact(Math.round(scene.level()))));
         }
         return summaries;
     }
 
-    /**
-     * The mean brightness over the scene's actions, rounded; an action that switches its light off counts as 0.
-     * Null when no action says anything about brightness or on/off, so a number is never invented.
-     */
-    private static Integer level(JsonNode actions) {
-        double total = 0;
-        int counted = 0;
-        for (JsonNode actionEntry : actions) {
-            JsonNode action = actionEntry.path("action");
-            JsonNode on = action.path("on").path("on");
-            JsonNode brightness = action.path("dimming").path("brightness");
-            if (on.isBoolean() && !on.asBoolean()) {
-                counted++;
-            } else if (brightness.isNumber()) {
-                total += brightness.asDouble();
-                counted++;
-            }
+    private static String groupType(String group) {
+        if (group.startsWith("rooms/")) {
+            return "room";
         }
-        return counted == 0 ? null : Math.toIntExact(Math.round(total / counted));
+        return group.startsWith("zones/") ? "zone" : null;
     }
 }

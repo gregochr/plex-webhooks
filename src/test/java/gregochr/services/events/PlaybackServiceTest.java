@@ -6,12 +6,14 @@ import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.commands.PlexOutcome;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.plex.dto.PlexMetadataDto;
 import gregochr.services.plex.dto.PlexPayloadDto;
 import gregochr.services.plex.dto.PlexPlayerDto;
 import gregochr.services.sse.SseService;
+import gregochr.support.LogCapture;
 import gregochr.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +26,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
@@ -39,17 +43,19 @@ import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Playback Service Tests")
 public class PlaybackServiceTest {
 
-    private HueSceneController hueSceneController;
+    private PlaybackLights playbackLights;
     private SseService sseService;
     private ConfigService configService;
     private PlaybackHistory history;
@@ -65,14 +71,14 @@ public class PlaybackServiceTest {
 
     @BeforeEach
     public void setUp() {
-        hueSceneController = mock(HueSceneController.class);
+        playbackLights = mock(PlaybackLights.class, invocation -> PlexOutcome.of(PlexOutcome.Kind.FAILED));
         sseService = mock(SseService.class);
         configService = new ConfigService();
         history = new PlaybackHistory();
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, false));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
-        service = new PlaybackService(hueSceneController, configService, new PlexCommandConfig(configs),
+        service = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
                 sseService, new PlexPayloadSanitizer(), history, FIXED, Optional.empty());
     }
 
@@ -89,7 +95,8 @@ public class PlaybackServiceTest {
     @DisplayName("A scene that is applied is recorded with every field, its scene id and the sanitised payload")
     @Test
     public void recordsAppliedScene() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
 
         PlaybackEvent event = service.process(episodeCommand(PlexEvent.PLAY), episodePayload("media.play"), RAW,
                 "plex");
@@ -104,13 +111,14 @@ public class PlaybackServiceTest {
     @DisplayName("The event is broadcast after the command ran, then the now-playing state, and both are stored")
     @Test
     public void executesThenRecordsThenBroadcasts() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
 
         PlaybackEvent event = service.process(episodeCommand(PlexEvent.PLAY), episodePayload("media.play"), RAW,
                 "plex");
 
-        InOrder order = Mockito.inOrder(hueSceneController, sseService);
-        order.verify(hueSceneController).startMovieLightScene();
+        InOrder order = Mockito.inOrder(playbackLights, sseService);
+        order.verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
         order.verify(sseService).broadcast(event);
         ArgumentCaptor<NowPlaying> now = ArgumentCaptor.forClass(NowPlaying.class);
         order.verify(sseService).broadcastNowPlaying(now.capture());
@@ -160,7 +168,8 @@ public class PlaybackServiceTest {
     @DisplayName("A failed scene change is recorded as FAILED with no scene id")
     @Test
     public void failedOutcome() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.empty());
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
         PlaybackEvent event = service.process(episodeCommand(PlexEvent.PLAY), episodePayload("media.play"), RAW,
                 "plex");
@@ -172,7 +181,8 @@ public class PlaybackServiceTest {
     @DisplayName("A RuntimeException from the Hue path is recorded as FAILED and is not rethrown")
     @Test
     public void hueExceptionIsRecordedAsFailed() {
-        when(hueSceneController.startMovieLightScene()).thenThrow(new IllegalStateException("bridge exploded"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenThrow(new IllegalStateException("bridge exploded"));
 
         PlaybackEvent event = service.process(episodeCommand(PlexEvent.PLAY), episodePayload("media.play"), RAW,
                 "plex");
@@ -191,7 +201,7 @@ public class PlaybackServiceTest {
                 "plex");
 
         assertEquals(PlexOutcome.Kind.IGNORED_HUE_DISABLED, event.outcome());
-        verify(hueSceneController, never()).startMovieLightScene();
+        verify(playbackLights, never()).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
     @DisplayName("A disabled rule is recorded as IGNORED_RULE_OFF")
@@ -322,7 +332,7 @@ public class PlaybackServiceTest {
     private PlaybackService serviceWith(MutableClock clock, Optional<PlaybackHistoryWriter> writer) {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
-        return new PlaybackService(hueSceneController, configService, new PlexCommandConfig(configs), sseService,
+        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs), sseService,
                 new PlexPayloadSanitizer(), history, clock, writer);
     }
 
@@ -402,5 +412,151 @@ public class PlaybackServiceTest {
                 "{\"event\":\"library.new\"}", "plex");
 
         verify(writer, never()).offer(any());
+    }
+
+    private PlaybackService queuedService(List<Runnable> waiting, int capacity) {
+        return queuedService(waiting, capacity, sseService);
+    }
+
+    private PlaybackService queuedService(List<Runnable> waiting, int capacity, SseService sse) {
+        Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
+        configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
+        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs), sse,
+                new PlexPayloadSanitizer(), history, FIXED, Optional.empty(), new EventQueue(waiting::add, capacity));
+    }
+
+    @DisplayName("Submitted events run on the queue in the order they arrived, and not before it runs them")
+    @Test
+    public void submitKeepsArrivalOrder() {
+        List<Runnable> waiting = new ArrayList<>();
+        PlaybackService queued = queuedService(waiting, 8);
+        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown())).thenReturn(PlexOutcome.applied("stop-scene"));
+        when(playbackLights.handle(PlexEvent.RESUME, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
+
+        CompletableFuture<PlaybackEvent> pause = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+        CompletableFuture<PlaybackEvent> resume = queued.submit(episodeCommand(PlexEvent.RESUME),
+                episodePayload("media.resume"), RAW, "plex");
+
+        assertFalse(pause.isDone());
+        assertFalse(resume.isDone());
+        verifyNoInteractions(playbackLights);
+
+        waiting.forEach(Runnable::run);
+
+        InOrder order = Mockito.inOrder(playbackLights);
+        order.verify(playbackLights).handle(PlexEvent.PAUSE, Playback.unknown());
+        order.verify(playbackLights).handle(PlexEvent.RESUME, Playback.unknown());
+        assertEquals("stop-scene", pause.join().sceneId());
+        assertEquals("start-scene", resume.join().sceneId());
+        assertTrue(pause.join().id() < resume.join().id());
+    }
+
+    @DisplayName("A full queue does not run the event: it is recorded as FAILED and a warning names no one")
+    @Test
+    public void submitWhenTheQueueIsFull() {
+        List<Runnable> waiting = new ArrayList<>();
+        PlaybackService queued = queuedService(waiting, 1);
+        queued.submit(episodeCommand(PlexEvent.PAUSE), episodePayload("media.pause"), RAW, "plex");
+
+        try (LogCapture log = new LogCapture(PlaybackService.class)) {
+            PlaybackEvent refused = queued.submit(episodeCommand(PlexEvent.RESUME), episodePayload("media.resume"),
+                    RAW, "plex").join();
+
+            assertEquals(PlexOutcome.Kind.FAILED, refused.outcome());
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().get(0).contains("playback queue is full"));
+            assertFalse(log.warnings().get(0).contains("Cold Open"));
+            assertFalse(log.warnings().get(0).contains("alice"));
+        }
+        assertEquals(1, waiting.size());
+        verifyNoInteractions(playbackLights);
+    }
+
+    @DisplayName("An event that cannot be recorded fails its future and is logged, and the next event still runs")
+    @Test
+    public void submitWhenRecordingFails() {
+        List<Runnable> waiting = new ArrayList<>();
+        AtomicInteger broadcasts = new AtomicInteger();
+        SseService breaking = mock(SseService.class, invocation -> {
+            if ("broadcast".equals(invocation.getMethod().getName()) && broadcasts.getAndIncrement() == 0) {
+                throw new IllegalStateException("broadcast broke");
+            }
+            return null;
+        });
+        PlaybackService queued = queuedService(waiting, 8, breaking);
+        CompletableFuture<PlaybackEvent> first = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+        CompletableFuture<PlaybackEvent> second = queued.submit(episodeCommand(PlexEvent.RESUME),
+                episodePayload("media.resume"), RAW, "plex");
+
+        try (LogCapture log = new LogCapture(PlaybackService.class)) {
+            waiting.forEach(Runnable::run);
+
+            assertTrue(log.warnings().get(0).contains("broadcast broke"));
+        }
+
+        assertTrue(first.isCompletedExceptionally());
+        assertEquals("media.resume", second.join().event());
+    }
+
+    @DisplayName("An Error while an event runs releases its waiter and is not swallowed")
+    @Test
+    public void submitReleasesTheWaiterOnAnError() {
+        List<Runnable> waiting = new ArrayList<>();
+        PlaybackService queued = queuedService(waiting, 8);
+        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown())).thenThrow(new AssertionError("broken"));
+        CompletableFuture<PlaybackEvent> failing = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+
+        AssertionError thrown = org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+                () -> waiting.get(0).run());
+
+        assertEquals("broken", thrown.getMessage());
+        assertTrue(failing.isCompletedExceptionally());
+    }
+
+    @DisplayName("Events dropped when the queue is shut down release their waiters")
+    @Test
+    public void shutdownReleasesQueuedWaiters() throws InterruptedException {
+        EventQueue real = new EventQueue();
+        PlaybackService queued = new PlaybackService(playbackLights, configService,
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                history, FIXED, Optional.empty(), real);
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        real.offer(() -> {
+            running.countDown();
+            try {
+                never.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(running.await(10, TimeUnit.SECONDS));
+        CompletableFuture<PlaybackEvent> waiting = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+
+        real.destroy();
+
+        assertTrue(waiting.isCompletedExceptionally());
+        org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.CancellationException.class,
+                waiting::join);
+    }
+
+    @DisplayName("An event submitted after the queue was shut down is recorded as FAILED, not left waiting")
+    @Test
+    public void submitAfterShutdown() {
+        EventQueue real = new EventQueue();
+        real.destroy();
+        PlaybackService queued = new PlaybackService(playbackLights, configService,
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                history, FIXED, Optional.empty(), real);
+
+        PlaybackEvent event = queued.submit(episodeCommand(PlexEvent.PAUSE), episodePayload("media.pause"), RAW,
+                "plex").join();
+
+        assertEquals(PlexOutcome.Kind.FAILED, event.outcome());
     }
 }

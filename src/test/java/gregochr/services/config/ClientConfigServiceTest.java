@@ -3,7 +3,7 @@ package gregochr.services.config;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.LightingSettings;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,21 +22,21 @@ import static org.mockito.Mockito.when;
 public class ClientConfigServiceTest {
 
     private ConfigService configService;
-    private HueSceneController hueSceneController;
+    private LightingSettings lightingSettings;
     private PlexCommandConfig plexCommandConfig;
     private ClientConfigService service;
 
     @BeforeEach
     public void setUp() {
         configService = new ConfigService();
-        hueSceneController = mock(HueSceneController.class);
-        when(hueSceneController.getStartScene()).thenReturn("start-id");
-        when(hueSceneController.getStopScene()).thenReturn("stop-id");
+        lightingSettings = mock(LightingSettings.class);
+        when(lightingSettings.getStartScene()).thenReturn("start-id");
+        when(lightingSettings.getStopScene()).thenReturn("stop-id");
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, false, false, true));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(false, false, true, true, false));
         plexCommandConfig = new PlexCommandConfig(configs);
-        service = new ClientConfigService(configService, hueSceneController, plexCommandConfig);
+        service = new ClientConfigService(configService, lightingSettings, plexCommandConfig);
     }
 
     @DisplayName("The snapshot serialises to exactly the documented shape, with all five media types in order")
@@ -76,7 +76,7 @@ public class ClientConfigServiceTest {
     @Test
     public void readsLiveState() {
         plexCommandConfig.updateMediaType(PlexMediaType.CLIP, new PlexMediaTypeConfig(true, true, true, true, true));
-        when(hueSceneController.getStartScene()).thenReturn("new-start");
+        when(lightingSettings.getStartScene()).thenReturn("new-start");
 
         ClientConfig snapshot = service.snapshot();
 

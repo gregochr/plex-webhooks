@@ -10,7 +10,20 @@ same PR.
 - Copy `src/main/resources/application.properties.example` to `application.properties` (git-ignored).
 - `CINELIGHT_ADMIN_PASSWORD` sets the admin password (dev fallback `changeme`).
 - `./mvnw spring-boot:run` starts the app; the React dashboard is `GET /`. See "The frontend" below.
-- `hue-java-client` comes from JitPack, so no GitHub token or `~/.m2/settings.xml` entry is needed.
+- Lights go through home-control's `hue-service`: set `hue.service-url`, `hue.group` (`rooms/<key>`) and the scene keys
+  (`hue.start-scene`, `hue.stop-scene`, from its `GET /v1/catalogue`). Tests never reach a real service.
+
+### Moving an existing install to hue-service
+
+- Delete the old `hue.hub-address`, `hue.hub-id` and `hue.application-key` lines from `application.properties`: they
+  are no longer read.
+- Turn the movie scrobble rule on (`plex.movie-scrobble-enabled=true`, or the dashboard switch). The credits event is
+  the one that fades the room back to how it was; with it off the film ends with the room still dim. CineLight logs a
+  warning at start-up when Hue is on and the rule is off.
+- Set `hue.service-url`, `hue.group` and the two scene keys; the scenes must belong to that group (a warning in the
+  log says when they do not).
+- A restart of CineLight during the credits forgets that the restore was started; the fade itself continues in
+  hue-service.
 
 ## Project layout
 

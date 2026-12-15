@@ -6,6 +6,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -40,5 +42,31 @@ public class HueSceneCatalogControllerTest {
                 .andExpect(jsonPath("$.start.summary.name").value("Movie Night"))
                 .andExpect(jsonPath("$.stop.id").value("scene-gone"))
                 .andExpect(jsonPath("$.stop.summary").isEmpty());
+    }
+
+    @DisplayName("GET /api/hue/resources returns what hue-service reported")
+    @Test
+    public void resourcesJson() throws Exception {
+        HueSceneCatalog catalog = mock(HueSceneCatalog.class);
+        when(catalog.resources()).thenReturn(Optional.of(Map.of("data", List.of(
+                Map.of("id", "rooms/lounge", "type", "room", "metadata", Map.of("name", "Lounge"))))));
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new HueSceneCatalogController(catalog)).build();
+
+        mockMvc.perform(get("/api/hue/resources"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value("rooms/lounge"))
+                .andExpect(jsonPath("$.data[0].metadata.name").value("Lounge"));
+    }
+
+    @DisplayName("GET /api/hue/resources is 503 before hue-service has been read")
+    @Test
+    public void resourcesUnavailable() throws Exception {
+        HueSceneCatalog catalog = mock(HueSceneCatalog.class);
+        when(catalog.resources()).thenReturn(Optional.empty());
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new HueSceneCatalogController(catalog)).build();
+
+        mockMvc.perform(get("/api/hue/resources"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("hue-service unreachable"));
     }
 }

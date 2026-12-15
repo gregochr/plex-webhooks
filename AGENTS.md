@@ -54,15 +54,32 @@ Focus on:
 
 ### Deliberate decisions: do NOT report these as bugs without new evidence
 
-- **Trust-all SSL in `hue-java-client`.** Hue bridges on the LAN use self-signed certificates. It is documented in
-  that library's README.
-- **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `HueSceneController`,
+- **Playback events run on one FIFO queue (`EventQueue`, 64 deep), not on the webhook's thread.** `POST /plex` answers
+  at once; a single worker applies the events in arrival order, so a pause and a resume can never reach hue-service the
+  wrong way round (`synchronized` alone gives no order). When the queue is full the event is recorded as `FAILED` with a
+  warning that carries no personal data. `PlaybackLights` keeps its lock only for thread-safety. A lighting failure is
+  an outcome, never an exception.
+- **The session lives in memory.** A restart of CineLight during the credits loses the restored marker (the fade
+  itself keeps running in hue-service); a later pause or stop of that film recalls a scene as it would mid-film. A
+  `media.stop` of the session's own item ends it even when its rule is off or the playback skips the lights (another
+  item's stop, a track on another player, leaves it alone). The session expires on its own end time (the credits event's
+  time plus what was left of the film, plus a 5 s margin): a `media.play` of the item after that starts a new session,
+  so a lost or dropped stop cannot make a rewatch undimmed, and a pause or a no-snapshot credits during the fade does
+  not make a play look like a rewatch.
+- **Nothing personal is logged.** `POST /plex` logs the event, media type and ratingKey; never the payload, titles,
+  account, player or addresses, at any level. The same holds for the SSE clients (no address or browser) and the
+  DIRIGERA hub (no address).
+- **The Debug endpoint only recalls scenes.** Its synthetic events have no item, so they stay outside the playback
+  session.
+- **hue-service is the only path to the bridge.** CineLight keeps no bridge address, id or key; the Hue TLS decisions
+  are home-control's.
+- **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `LightingSettings`,
   `LocationClient`). Writes are whole-value replacements from one event thread; readers need visibility, not
   atomic compound updates.
 - **`real-api` tests excluded from the build**, run weekly instead. A provider's data changing must not break PRs.
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
-- **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only inside `hue-java-client`.** Checkstyle bans
+- **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans
   `com.fasterxml.jackson.databind`/`.core` imports (the shared `com.fasterxml.jackson.annotation` is fine).
   Jackson 3 silently ignores Jackson 2's `@JsonDeserialize`, so a Jackson 2 import is a defect, not a style nit.
 - **Playback events are dropped, not queued, while the database is not ready (D2).** The in-memory ring still has

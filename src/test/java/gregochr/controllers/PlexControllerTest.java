@@ -1,11 +1,14 @@
 package gregochr.controllers;
 
+import gregochr.commands.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
+import gregochr.support.LogCapture;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.commands.PlexOutcome;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.events.PlaybackEvent;
 import gregochr.services.events.PlaybackHistory;
@@ -25,6 +28,7 @@ import java.util.Optional;
 
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -38,7 +42,10 @@ import static org.mockito.Mockito.when;
 @DisplayName("Plex Controller Tests")
 public class PlexControllerTest {
 
-    private HueSceneController hueSceneController;
+    private static final Playback WITH_DURATION = new Playback(null, null, 7_620_000);
+    private static final Playback NO_DURATION = new Playback(null, null, 0);
+
+    private PlaybackLights playbackLights;
     private SseService sseService;
     private ConfigService configService;
     private PlaybackService playbackService;
@@ -52,13 +59,13 @@ public class PlexControllerTest {
 
     @BeforeEach
     public void setUp() {
-        hueSceneController = mock(HueSceneController.class);
+        playbackLights = mock(PlaybackLights.class, invocation -> PlexOutcome.of(PlexOutcome.Kind.FAILED));
         sseService = mock(SseService.class);
         configService = new ConfigService();
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, false));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(false, false, false, false, false));
-        playbackService = new PlaybackService(hueSceneController, configService, new PlexCommandConfig(configs),
+        playbackService = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
                 sseService, new PlexPayloadSanitizer(), new PlaybackHistory(), FIXED,
                 Optional.empty());
         controller = new PlexController(playbackService);
@@ -73,7 +80,7 @@ public class PlexControllerTest {
     @DisplayName("A play event is broadcast with its details, and the sanitised payload")
     @Test
     public void broadcastsEvent() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, WITH_DURATION)).thenReturn(PlexOutcome.applied("start-scene"));
 
         controller.plexEvent(payload("media.play", "movie"));
 
@@ -90,7 +97,7 @@ public class PlexControllerTest {
     public void missingDurationStillStartsScene() {
         controller.plexEvent("{\"event\":\"media.play\",\"Metadata\":{\"title\":\"x\",\"type\":\"movie\"}}");
 
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.PLAY, NO_DURATION);
     }
 
     @DisplayName("A play event whose duration is null still starts the scene")
@@ -99,7 +106,7 @@ public class PlexControllerTest {
         controller.plexEvent(
                 "{\"event\":\"media.play\",\"Metadata\":{\"title\":\"x\",\"duration\":null,\"type\":\"movie\"}}");
 
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.PLAY, NO_DURATION);
     }
 
     @DisplayName("An enabled play event for a movie starts the movie light scene")
@@ -107,8 +114,8 @@ public class PlexControllerTest {
     public void playMovieStartsScene() {
         controller.plexEvent(payload("media.play", "movie"));
 
-        verify(hueSceneController).startMovieLightScene();
-        verifyNoMoreInteractions(hueSceneController);
+        verify(playbackLights).handle(PlexEvent.PLAY, WITH_DURATION);
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("An enabled stop event for a movie stops the movie light scene")
@@ -116,8 +123,8 @@ public class PlexControllerTest {
     public void stopMovieStopsScene() {
         controller.plexEvent(payload("media.stop", "movie"));
 
-        verify(hueSceneController).stopMovieLightScene();
-        verifyNoMoreInteractions(hueSceneController);
+        verify(playbackLights).stop(WITH_DURATION, null);
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("A scrobble for a movie is broadcast as IGNORED_RULE_OFF and does not touch the lights")
@@ -126,7 +133,7 @@ public class PlexControllerTest {
         controller.plexEvent(payload("media.scrobble", "movie"));
 
         assertEquals(PlexOutcome.Kind.IGNORED_RULE_OFF, broadcastEvent().outcome());
-        verifyNoInteractions(hueSceneController);
+        verifyNoInteractions(playbackLights);
     }
 
     @DisplayName("A play event for an episode is broadcast as IGNORED_RULE_OFF and does not touch the lights")
@@ -135,7 +142,7 @@ public class PlexControllerTest {
         controller.plexEvent(payload("media.play", "episode"));
 
         assertEquals(PlexOutcome.Kind.IGNORED_RULE_OFF, broadcastEvent().outcome());
-        verifyNoInteractions(hueSceneController);
+        verifyNoInteractions(playbackLights);
     }
 
     @DisplayName("With Hue integration off, an enabled play event is broadcast as IGNORED_HUE_DISABLED")
@@ -146,7 +153,7 @@ public class PlexControllerTest {
         controller.plexEvent(payload("media.play", "movie"));
 
         assertEquals(PlexOutcome.Kind.IGNORED_HUE_DISABLED, broadcastEvent().outcome());
-        verifyNoInteractions(hueSceneController);
+        verifyNoInteractions(playbackLights);
     }
 
     @DisplayName("An unrecognised event is broadcast under its own name as IGNORED_UNSUPPORTED")
@@ -157,7 +164,7 @@ public class PlexControllerTest {
         PlaybackEvent event = broadcastEvent();
         assertEquals("media.rate", event.event());
         assertEquals(PlexOutcome.Kind.IGNORED_UNSUPPORTED, event.outcome());
-        verifyNoInteractions(hueSceneController);
+        verifyNoInteractions(playbackLights);
     }
 
     @DisplayName("An unrecognised event is IGNORED_UNSUPPORTED even with Hue integration off")
@@ -178,7 +185,7 @@ public class PlexControllerTest {
         PlaybackEvent event = broadcastEvent();
         assertEquals("media.play", event.event());
         assertNull(event.title());
-        verifyNoInteractions(hueSceneController);
+        verifyNoInteractions(playbackLights);
     }
 
     @DisplayName("Every recognised event name is mapped to its PlexEvent")
@@ -197,7 +204,7 @@ public class PlexControllerTest {
     @DisplayName("A webhook still succeeds when the Hue path throws; the event is recorded as FAILED")
     @Test
     public void hueExceptionStillSucceeds() {
-        when(hueSceneController.startMovieLightScene()).thenThrow(new IllegalStateException("bridge down"));
+        when(playbackLights.handle(PlexEvent.PLAY, WITH_DURATION)).thenThrow(new IllegalStateException("bridge down"));
 
         controller.plexEvent(payload("media.play", "movie"));
 
@@ -209,6 +216,26 @@ public class PlexControllerTest {
     public void invalidJsonRaises() {
         assertThrows(JacksonException.class, () -> controller.plexEvent("not json"));
 
-        verifyNoInteractions(sseService, hueSceneController);
+        verifyNoInteractions(sseService, playbackLights);
+    }
+
+    @DisplayName("Handling a webhook logs the event, media type and ratingKey, and nothing of the payload or title")
+    @Test
+    public void logsNothingPersonal() {
+        String body = "{\"event\":\"media.play\",\"Account\":{\"title\":\"alice\"},"
+                + "\"Player\":{\"title\":\"Den\",\"publicAddress\":\"203.0.113.42\"},"
+                + "\"Metadata\":{\"type\":\"movie\",\"title\":\"Good Will Hunting\",\"ratingKey\":\"48213\","
+                + "\"duration\":7620000}}";
+
+        try (LogCapture controllerLog = new LogCapture(PlexController.class);
+                LogCapture commandLog = new LogCapture(PlexCommand.class)) {
+            controller.plexEvent(body);
+
+            assertEquals(List.of("[ Plex event media.play for movie 48213 ]"), controllerLog.infos());
+            String everything = String.join("\n", controllerLog.infos()) + String.join("\n", commandLog.infos());
+            for (String personal : List.of("alice", "Den", "203.0.113.42", "Good Will Hunting")) {
+                assertFalse(everything.contains(personal), personal);
+            }
+        }
     }
 }

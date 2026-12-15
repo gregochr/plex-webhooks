@@ -10,17 +10,6 @@
             https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
 
     <!--
-        Trust-all SSL is intentional for the Philips Hue Bridge, which uses a self-signed
-        certificate on the local LAN. This code lives in hue-java-client (boundary layer) and is
-        NOT in this module, but the filter is kept here as documentation of the deliberate
-        trade-off. Remove once hue-java-client ships proper cert pinning.
-    -->
-    <Match>
-        <Bug pattern="WEAK_TRUST_MANAGER"/>
-        <Class name="~.*HueBridgeClient.*"/>
-    </Match>
-
-    <!--
         CSRF is intentionally disabled. CineLight is a stateless, single-user home-network
         appliance that uses HTTP Basic auth. There are no browser session cookies so CSRF is
         not a threat vector. See SecurityConfig.securityFilterChain().

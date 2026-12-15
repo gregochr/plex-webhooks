@@ -33,9 +33,12 @@ public class PlexController {
         PlexPayloadDto bean = OBJECT_MAPPER.readerFor(PlexPayloadDto.class).readValue(payload);
         PlexCommand command = new PlexCommandFactory(bean).getPlexCommand();
 
-        LOGGER.info("[ Plex payload: {} ]", payload);
-        LOGGER.info("[ Plex command: {} ]", command);
+        // Only what the lights need: the payload carries the account name, player address and device ids.
+        LOGGER.info("[ Plex event {} for {} {} ]", command.getEvent(),
+                command.getMediaType() != null ? command.getMediaType().getType() : "unknown type",
+                bean.metadata() != null ? bean.metadata().ratingKey() : null);
 
-        playbackService.process(command, bean, payload, "plex");
+        // Handed to the playback queue: the webhook answers at once, the lights follow in arrival order.
+        playbackService.submit(command, bean, payload, "plex");
     }
 }

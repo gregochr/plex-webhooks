@@ -18,9 +18,15 @@ public record PlexOutcome(Kind kind, String sceneId) {
         IGNORED_UNKNOWN_TYPE,
         /** The rule for this event and media type is switched off. */
         IGNORED_RULE_OFF,
+        /** The playback asked for no dimming ("Dim the lights" off), so nothing was done. */
+        IGNORED_SKIP_FLAG,
+        /** The playback session says nothing needs doing (the film is ending, or the event repeats one). */
+        IGNORED_NO_CHANGE,
         /** The scene was activated. */
         SCENE_APPLIED,
-        /** The bridge did not activate the scene, or the Hue path threw. */
+        /** The room is fading back to how it was. */
+        RESTORED,
+        /** hue-service did not do it, or the Hue path threw. */
         FAILED
     }
 
@@ -32,8 +38,12 @@ public record PlexOutcome(Kind kind, String sceneId) {
         return new PlexOutcome(Kind.SCENE_APPLIED, sceneId);
     }
 
-    /** True only when a scene was activated; this is what the legacy boolean {@code execute} reports. */
+    public static PlexOutcome restored() {
+        return new PlexOutcome(Kind.RESTORED, null);
+    }
+
+    /** True when a scene was activated or a restore started: what the legacy boolean {@code execute} reports. */
     public boolean isApplied() {
-        return kind == Kind.SCENE_APPLIED;
+        return kind == Kind.SCENE_APPLIED || kind == Kind.RESTORED;
     }
 }

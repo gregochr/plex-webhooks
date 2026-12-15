@@ -1,6 +1,8 @@
 package gregochr.services.events;
 
+import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexOutcome;
+import gregochr.lights.Playback;
 import gregochr.services.config.PropertiesRepository;
 import gregochr.support.SettingsFiles;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +66,7 @@ public class PlaybackPostgresUnreachableIntegrationTest extends PostgresSpringTe
         PlaybackEvent event = play();
 
         assertNotNull(dataSource);
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.PLAY, new Playback(null, null, 100));
         assertEquals(PlexOutcome.Kind.SCENE_APPLIED, event.outcome());
         assertEquals(event, history.newestFirst(1).get(0));
         assertFalse(writer.isReady());

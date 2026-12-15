@@ -1,6 +1,8 @@
 package gregochr.services.events;
 
+import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexOutcome;
+import gregochr.lights.Playback;
 import gregochr.services.config.PropertiesRepository;
 import gregochr.support.EmbeddedPostgresSupport;
 import gregochr.support.SettingsFiles;
@@ -57,7 +59,7 @@ public class PlaybackPostgresUnavailableIntegrationTest extends PostgresSpringTe
     public void playStillBecomesASceneWithTheDatabaseDown() throws Exception {
         PlaybackEvent event = play();
 
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.PLAY, new Playback(null, null, 100));
         assertEquals(PlexOutcome.Kind.SCENE_APPLIED, event.outcome());
         assertEquals("start-scene", event.sceneId());
         assertEquals(event, history.newestFirst(1).get(0));

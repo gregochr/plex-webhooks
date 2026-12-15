@@ -95,10 +95,10 @@ public class DirigeraStatusController {
     boolean testConnection() {
         try (Socket socket = socketFactory.get()) {
             socket.connect(new InetSocketAddress(hubAddress, PORT), TIMEOUT_MS);
-            LOGGER.debug("DIRIGERA hub connection test: SUCCESS ({}:{})", hubAddress, PORT);
+            LOGGER.debug("DIRIGERA hub connection test: SUCCESS");
             return true;
         } catch (IOException e) {
-            LOGGER.warn("DIRIGERA hub connection test failed ({}:{}): {}", hubAddress, PORT, e.getMessage());
+            LOGGER.warn("DIRIGERA hub connection test failed");
             return false;
         }
     }

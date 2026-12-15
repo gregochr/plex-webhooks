@@ -1,7 +1,10 @@
 package gregochr.commands;
 
-import gregochr.controllers.hue.HueSceneController;
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.HomeControlHue;
+import gregochr.homecontrol.HueResult;
+import gregochr.lights.LightingSettings;
+import gregochr.lights.PlaybackLights;
+import gregochr.support.TestClocks;
 import gregochr.services.config.ConfigService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -27,13 +30,14 @@ import static org.mockito.Mockito.when;
 @DisplayName("Plex Command Routing Integration Tests")
 public class PlexCommandRoutingIntegrationTest {
 
-    private static final String START_SCENE = "04a673ca-d640-4bbb-bd94-7368434a0f94";
-    private static final String STOP_SCENE = "f59f642e-89ed-45c2-9a53-2545dfe048b1";
+    private static final String START_SCENE = "lounge_film";
+    private static final String STOP_SCENE = "lounge_bright";
+    private static final int TRANSITION_MS = 10_000;
 
-    private final HueBridgeClient hueBridgeClient = mock(HueBridgeClient.class);
+    private final HomeControlHue homeControlHue = mock(HomeControlHue.class);
     private final ConfigService configService = new ConfigService();
-    private final HueSceneController hueSceneController =
-            new HueSceneController(hueBridgeClient, START_SCENE, STOP_SCENE);
+    private final PlaybackLights playbackLights = new PlaybackLights(homeControlHue,
+            new LightingSettings("rooms/lounge", START_SCENE, STOP_SCENE), TestClocks.FIXED);
 
     static Stream<Arguments> everyEventAndMediaType() {
         return Stream.of(PlexMediaType.values()).flatMap(mediaType -> Stream.of(PlexEvent.values())
@@ -55,17 +59,18 @@ public class PlexCommandRoutingIntegrationTest {
         return new PlexCommandConfigFactory().plexCommandConfig(env);
     }
 
-    @DisplayName("An enabled event activates its scene for its media type")
+    @DisplayName("An enabled event recalls its scene for its media type")
     @ParameterizedTest(name = "{0} {1} activates {2}")
     @MethodSource("everyEventAndMediaType")
     public void enabledEventActivatesScene(PlexEvent event, PlexMediaType mediaType, String scene) {
-        when(hueBridgeClient.activateScene(scene)).thenReturn(true);
+        when(homeControlHue.recallScene(scene, TRANSITION_MS)).thenReturn(HueResult.success(200));
+        when(homeControlHue.snapshot("rooms/lounge")).thenReturn(HueResult.success(200));
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(hueSceneController, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
 
         assertTrue(executed);
-        verify(hueBridgeClient).activateScene(scene);
+        verify(homeControlHue).recallScene(scene, TRANSITION_MS);
     }
 
     @DisplayName("A disabled event leaves the lights alone for its media type")
@@ -74,10 +79,10 @@ public class PlexCommandRoutingIntegrationTest {
     public void disabledEventDoesNothing(PlexEvent event, PlexMediaType mediaType, String scene) {
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(hueSceneController, configService, configEnabling(null, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(null, mediaType));
 
         assertFalse(executed);
-        verifyNoInteractions(hueBridgeClient);
+        verifyNoInteractions(homeControlHue);
     }
 
     @DisplayName("With Hue integration off, an enabled event leaves the lights alone")
@@ -87,23 +92,25 @@ public class PlexCommandRoutingIntegrationTest {
         configService.setHueIntegrationEnabled(false);
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(hueSceneController, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
 
         assertFalse(executed);
-        verifyNoInteractions(hueBridgeClient);
+        verifyNoInteractions(homeControlHue);
     }
 
     @DisplayName("An enabled event reports failure when the bridge rejects the scene")
     @ParameterizedTest(name = "{0} {1} bridge refuses {2}")
     @MethodSource("everyEventAndMediaType")
     public void bridgeFailureIsReported(PlexEvent event, PlexMediaType mediaType, String scene) {
-        when(hueBridgeClient.activateScene(scene)).thenReturn(false);
+        when(homeControlHue.recallScene(scene, TRANSITION_MS))
+                .thenReturn(HueResult.failure(503, "device-offline", null));
+        when(homeControlHue.snapshot("rooms/lounge")).thenReturn(HueResult.success(200));
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(hueSceneController, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
 
         assertFalse(executed);
-        verify(hueBridgeClient).activateScene(scene);
+        verify(homeControlHue).recallScene(scene, TRANSITION_MS);
     }
 
     @DisplayName("Enabling a flag for one media type does not enable the same event for another")
@@ -115,9 +122,9 @@ public class PlexCommandRoutingIntegrationTest {
         for (PlexMediaType other : PlexMediaType.values()) {
             if (other != mediaType) {
                 PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, other);
-                assertFalse(command.execute(hueSceneController, configService, config), other.getType());
+                assertFalse(command.execute(playbackLights, configService, config), other.getType());
             }
         }
-        verifyNoInteractions(hueBridgeClient);
+        verifyNoInteractions(homeControlHue);
     }
 }

@@ -1,10 +1,13 @@
 package gregochr.controllers.hue;
 
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.BridgeStatus;
+import gregochr.homecontrol.HomeControlHue;
 import gregochr.services.ScheduledTaskManager;
 import gregochr.services.config.ConfigService;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.services.sse.SseService;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,33 +17,35 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
+/**
+ * The Hue status the dashboard shows, read from hue-service's {@code bridge/home} state. CineLight no longer holds a
+ * bridge address or key: {@code hubAddress} is hue-service's URL, {@code hubId} the bridge's hashed id, and
+ * {@code applicationKeySet} is false only while the bridge has refused hue-service's key.
+ */
 @RestController
 @RequestMapping("/api/hue")
 public class HueStatusController {
     private static final Logger LOGGER = LogManager.getLogger(HueStatusController.class);
 
-    private final HueBridgeClient hueBridgeClient;
+    private final HomeControlHue homeControlHue;
     private final ConfigService configService;
     private final SseService sseService;
     private final ScheduledTaskManager scheduledTaskManager;
     private final Clock clock;
 
-    @Value("${hue.hub-address}")
-    private String hubAddress;
-
     public HueStatusController(
-            HueBridgeClient hueBridgeClient,
+            HomeControlHue homeControlHue,
             ConfigService configService,
             SseService sseService,
             @Value("${hue.status-interval}") long intervalMs,
             TaskScheduler taskScheduler,
             Clock clock) {
-        this.hueBridgeClient = hueBridgeClient;
+        this.homeControlHue = homeControlHue;
         this.configService = configService;
         this.sseService = sseService;
         this.clock = clock;
@@ -70,11 +75,11 @@ public class HueStatusController {
 
     @GetMapping("/test-connection")
     public Map<String, Object> testConnectionEndpoint() {
-        boolean connected = hueBridgeClient.testConnection();
-        return Map.of(
-                "connected", connected,
-                "hubId", hueBridgeClient.getHubId()
-        );
+        Optional<BridgeStatus> status = homeControlHue.bridgeStatus();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("connected", status.map(BridgeStatus::online).orElse(false));
+        body.put("hubId", status.map(BridgeStatus::id).orElse(null));
+        return body;
     }
 
     public void broadcastStatus() {
@@ -84,20 +89,15 @@ public class HueStatusController {
         sseService.broadcastHueStatus(buildStatus());
     }
 
-    private boolean isApplicationKeySet() {
-        String key = hueBridgeClient.getAppKey();
-        return key != null && !key.isBlank();
-    }
-
     private Map<String, Object> buildStatus() {
-        boolean connected = hueBridgeClient.testConnection();
-        return Map.of(
-                "hubAddress", hubAddress,
-                "hubId", hueBridgeClient.getHubId(),
-                "applicationKeySet", isApplicationKeySet(),
-                "integrationEnabled", configService.isHueIntegrationEnabled(),
-                "connected", connected,
-                "timestamp", clock.instant().toString()
-        );
+        Optional<BridgeStatus> status = homeControlHue.bridgeStatus();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("hubAddress", homeControlHue.baseUrl());
+        body.put("hubId", status.map(BridgeStatus::id).orElse(null));
+        body.put("applicationKeySet", status.map(s -> !s.keyRejected()).orElse(true));
+        body.put("integrationEnabled", configService.isHueIntegrationEnabled());
+        body.put("connected", status.map(BridgeStatus::online).orElse(false));
+        body.put("timestamp", clock.instant().toString());
+        return body;
     }
 }

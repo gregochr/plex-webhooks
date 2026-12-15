@@ -1,6 +1,8 @@
 package gregochr.controllers.hue;
 
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.HomeControlHue;
+import gregochr.homecontrol.HueCatalogue;
+import gregochr.lights.LightingSettings;
 import gregochr.services.config.ConfigService;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.support.LogCapture;
@@ -11,12 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.TaskScheduler;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 
 import static gregochr.support.TestClocks.FIXED;
@@ -35,184 +35,144 @@ import static org.mockito.Mockito.when;
 @DisplayName("Hue Scene Catalog Tests")
 public class HueSceneCatalogTest {
 
-    private HueBridgeClient hueBridgeClient;
+    private static final HueCatalogue CATALOGUE = new HueCatalogue(
+            List.of(new HueCatalogue.Group("lounge", "Lounge")),
+            List.of(new HueCatalogue.Group("guest_room", "Guest room")),
+            List.of(new HueCatalogue.Scene("lounge_film", "Film", "rooms/lounge", 22.5),
+                    new HueCatalogue.Scene("lounge_bright", "Bright", "rooms/lounge", 100.0),
+                    new HueCatalogue.Scene("guest_room_relax", "Relax", "zones/guest_room", null),
+                    new HueCatalogue.Scene("orphan_scene", "Orphan", "rooms/missing", 0.0)));
+
+    private HomeControlHue homeControlHue;
     private ConfigService configService;
-    private HueSceneController hueSceneController;
+    private LightingSettings lightingSettings;
     private ScheduledFuture<Object> intervalFuture;
     private TaskScheduler scheduler;
     private HueSceneCatalog catalog;
 
-    private static String fixture(String name) throws IOException {
-        try (InputStream in = HueSceneCatalogTest.class.getResourceAsStream("/hue/" + name)) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
-
     @BeforeEach
     public void setUp() {
-        hueBridgeClient = mock(HueBridgeClient.class);
+        homeControlHue = mock(HomeControlHue.class);
         configService = new ConfigService();
-        hueSceneController = mock(HueSceneController.class);
-        when(hueSceneController.getStartScene()).thenReturn("scene-movie");
-        when(hueSceneController.getStopScene()).thenReturn("scene-bright");
+        lightingSettings = mock(LightingSettings.class);
+        when(lightingSettings.getStartScene()).thenReturn("lounge_film");
+        when(lightingSettings.getStopScene()).thenReturn("lounge_bright");
         intervalFuture = TaskSchedulers.future();
         scheduler = TaskSchedulers.returning(intervalFuture, TaskSchedulers.future(), TaskSchedulers.future());
-        catalog = new HueSceneCatalog(hueBridgeClient, configService, hueSceneController, 300_000L, scheduler,
-                FIXED);
+        catalog = new HueSceneCatalog(homeControlHue, configService, lightingSettings, 300_000L, scheduler, FIXED);
     }
 
-    private void refreshWith(String fixtureName) throws IOException {
-        when(hueBridgeClient.getResources()).thenReturn(fixture(fixtureName));
+    private void refreshWith(HueCatalogue read) {
+        when(homeControlHue.catalogue()).thenReturn(Optional.of(read));
         catalog.refresh();
     }
 
-    @DisplayName("A normal bridge document gives each scene its name, room and mean level")
+    @DisplayName("Each scene gets its key as id, its group's path, name and type, and its level rounded")
     @Test
-    public void normalDocument() throws Exception {
-        refreshWith("resources-normal.json");
+    public void scenesAreSummarised() {
+        refreshWith(CATALOGUE);
 
         assertEquals(List.of(
-                new HueSceneSummary("scene-movie", "Movie Night", "room-living", "Living Room", "room", 23),
-                new HueSceneSummary("scene-bright", "Bright", "room-living", "Living Room", "room", 100)),
+                new HueSceneSummary("lounge_film", "Film", "rooms/lounge", "Lounge", "room", 23),
+                new HueSceneSummary("lounge_bright", "Bright", "rooms/lounge", "Lounge", "room", 100),
+                new HueSceneSummary("guest_room_relax", "Relax", "zones/guest_room", "Guest room", "zone", null),
+                new HueSceneSummary("orphan_scene", "Orphan", "rooms/missing", null, "room", 0)),
                 catalog.view().scenes());
     }
 
-    @DisplayName("A light switched off counts as 0 in the mean; an off light with brightness data is still 0")
+    @DisplayName("A scene whose group is neither a room nor a zone has no group type")
     @Test
-    public void lightOffCountsAsZero() throws Exception {
-        refreshWith("resources-light-off.json");
+    public void unknownGroupKindHasNoType() {
+        refreshWith(new HueCatalogue(List.of(), List.of(),
+                List.of(new HueCatalogue.Scene("odd_scene", "Odd", "", null))));
 
-        assertEquals(List.of(
-                new HueSceneSummary("scene-half-off", "Half off", "room-den", "Den", "room", 40),
-                new HueSceneSummary("scene-all-off", "Everything off", "room-den", "Den", "room", 0)),
-                catalog.view().scenes());
-    }
-
-    @DisplayName("A zone scene reports the zone's type and name, and the level is rounded")
-    @Test
-    public void zoneScene() throws Exception {
-        refreshWith("resources-zone.json");
-
-        HueSceneSummary zone = catalog.view().scenes().get(0);
-        assertEquals(new HueSceneSummary("scene-zone", "Evening", "zone-downstairs", "Downstairs", "zone", 34),
-                zone);
-    }
-
-    @DisplayName("A scene whose room is not in the document has no group name, and no actions gives a null level")
-    @Test
-    public void orphanAndGrouplessScenes() throws Exception {
-        refreshWith("resources-zone.json");
-
-        assertEquals(new HueSceneSummary("scene-orphan", "Orphan", "room-missing", null, "room", null),
-                catalog.view().scenes().get(1));
-        assertEquals(new HueSceneSummary("scene-no-group", "No group", null, null, null, null),
-                catalog.view().scenes().get(2));
-    }
-
-    @DisplayName("A scene whose actions carry no brightness or on/off data has a null level, never an invented one")
-    @Test
-    public void noDimmingGivesNullLevel() throws Exception {
-        refreshWith("resources-no-dimming.json");
-
-        assertNull(catalog.view().scenes().get(0).level());
-        assertEquals("Sunset", catalog.view().scenes().get(0).name());
+        assertEquals(new HueSceneSummary("odd_scene", "Odd", "", null, null, null), catalog.view().scenes().get(0));
     }
 
     @DisplayName("The view carries the configured start and stop scenes with their catalog entries")
     @Test
-    public void viewSelectsStartAndStop() throws Exception {
-        refreshWith("resources-normal.json");
+    public void viewSelectsStartAndStop() {
+        refreshWith(CATALOGUE);
 
         HueSceneCatalog.View view = catalog.view();
 
-        assertEquals("scene-movie", view.start().id());
-        assertEquals("Movie Night", view.start().summary().name());
-        assertEquals("scene-bright", view.stop().id());
+        assertEquals("lounge_film", view.start().id());
+        assertEquals("Film", view.start().summary().name());
+        assertEquals("lounge_bright", view.stop().id());
         assertEquals(100, view.stop().summary().level());
     }
 
-    @DisplayName("A configured scene that is not in the catalog has a null summary, and the bridge is not called")
+    @DisplayName("A configured scene that is not in the catalog has a null summary, and hue-service is not called")
     @Test
-    public void unknownSceneHasNullSummaryAndNoBridgeCall() {
-        when(hueSceneController.getStartScene()).thenReturn("scene-unknown");
+    public void unknownSceneHasNullSummaryAndNoServiceCall() {
+        when(lightingSettings.getStartScene()).thenReturn("scene_unknown");
 
         HueSceneCatalog.Selection start = catalog.view().start();
 
-        assertEquals("scene-unknown", start.id());
+        assertEquals("scene_unknown", start.id());
         assertNull(start.summary());
-        verifyNoInteractions(hueBridgeClient);
+        verifyNoInteractions(homeControlHue);
     }
 
-    @DisplayName("Reading the view never calls the bridge")
+    @DisplayName("Reading the view never calls hue-service")
     @Test
-    public void viewDoesNotCallBridge() {
+    public void viewDoesNotCallService() {
         catalog.view();
 
-        verifyNoInteractions(hueBridgeClient);
+        verifyNoInteractions(homeControlHue);
     }
 
-    @DisplayName("Before the first refresh the catalog is empty")
+    @DisplayName("Before the first refresh the catalog is empty and there are no resources")
     @Test
     public void emptyBeforeFirstRefresh() {
         assertEquals(List.of(), catalog.view().scenes());
+        assertEquals(Optional.empty(), catalog.resources());
     }
 
-    @DisplayName("Malformed JSON keeps the last good catalog and logs a warning")
+    @DisplayName("The resource list has the rooms, zones and scenes with their keys as ids")
     @Test
-    public void malformedJsonKeepsLastGood() throws Exception {
-        refreshWith("resources-normal.json");
+    public void resourcesListsRoomsZonesAndScenes() {
+        refreshWith(new HueCatalogue(List.of(new HueCatalogue.Group("lounge", "Lounge")),
+                List.of(new HueCatalogue.Group("guest_room", "Guest room")),
+                List.of(new HueCatalogue.Scene("lounge_film", "Film", "rooms/lounge", 22.5))));
+
+        assertEquals(Map.of("data", List.of(
+                Map.of("id", "rooms/lounge", "type", "room", "metadata", Map.of("name", "Lounge")),
+                Map.of("id", "zones/guest_room", "type", "zone", "metadata", Map.of("name", "Guest room")),
+                Map.of("id", "lounge_film", "type", "scene", "metadata", Map.of("name", "Film")))),
+                catalog.resources().orElseThrow());
+    }
+
+    @DisplayName("An unreachable hue-service keeps the last good catalog and logs a warning")
+    @Test
+    public void unreachableServiceKeepsLastGood() {
+        refreshWith(CATALOGUE);
 
         try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
-            refreshWith("resources-malformed.json");
-
-            assertEquals(2, catalog.view().scenes().size());
-            assertEquals(1, log.warnings().size());
-            assertTrue(log.warnings().get(0).startsWith("Could not refresh the scene catalog, keeping the last one "
-                    + "(2 scenes)"), log.warnings().get(0));
-        }
-    }
-
-    @DisplayName("A bridge error document with no data array keeps the last good catalog")
-    @Test
-    public void documentWithoutDataKeepsLastGood() throws Exception {
-        refreshWith("resources-normal.json");
-
-        when(hueBridgeClient.getResources()).thenReturn("{\"errors\":[{\"description\":\"unauthorized\"}]}");
-        catalog.refresh();
-
-        assertEquals(2, catalog.view().scenes().size());
-    }
-
-    @DisplayName("An unreachable bridge (null body) keeps the last good catalog and logs a warning")
-    @Test
-    public void unreachableBridgeKeepsLastGood() throws Exception {
-        refreshWith("resources-normal.json");
-
-        try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
-            when(hueBridgeClient.getResources()).thenReturn(null);
+            when(homeControlHue.catalogue()).thenReturn(Optional.empty());
             catalog.refresh();
 
-            assertEquals(2, catalog.view().scenes().size());
-            assertEquals(List.of("Hue bridge unreachable, keeping the last scene catalog (2 scenes)"),
+            assertEquals(4, catalog.view().scenes().size());
+            assertEquals(List.of("hue-service unreachable, keeping the last scene catalog (4 scenes)"),
                     log.warnings());
         }
     }
 
-    @DisplayName("An exception from the bridge client never escapes the refresh and keeps the last catalog")
+    @DisplayName("An exception from the client never escapes the refresh and keeps the last catalog")
     @Test
-    public void clientExceptionKeepsLastGood() throws Exception {
-        refreshWith("resources-normal.json");
+    public void clientExceptionKeepsLastGood() {
+        refreshWith(CATALOGUE);
 
-        when(hueBridgeClient.getResources()).thenThrow(new IllegalStateException("boom"));
+        when(homeControlHue.catalogue()).thenThrow(new IllegalStateException("boom"));
         catalog.refresh();
 
-        assertEquals(2, catalog.view().scenes().size());
+        assertEquals(4, catalog.view().scenes().size());
     }
 
     @DisplayName("A refresh before any success leaves the catalog empty")
     @Test
     public void failedFirstRefreshStaysEmpty() {
-        when(hueBridgeClient.getResources()).thenReturn(null);
+        when(homeControlHue.catalogue()).thenReturn(Optional.empty());
 
         catalog.refresh();
 
@@ -226,17 +186,18 @@ public class HueSceneCatalogTest {
 
         catalog.refresh();
 
-        verify(hueBridgeClient, never()).getResources();
+        verify(homeControlHue, never()).catalogue();
     }
 
     @DisplayName("A later refresh replaces the catalog")
     @Test
-    public void laterRefreshReplaces() throws Exception {
-        refreshWith("resources-normal.json");
-        refreshWith("resources-zone.json");
+    public void laterRefreshReplaces() {
+        refreshWith(CATALOGUE);
+        refreshWith(new HueCatalogue(List.of(), List.of(new HueCatalogue.Group("downstairs", "Downstairs")),
+                List.of(new HueCatalogue.Scene("downstairs_evening", "Evening", "zones/downstairs", 33.6))));
 
-        assertEquals("scene-zone", catalog.view().scenes().get(0).id());
-        assertEquals(3, catalog.view().scenes().size());
+        assertEquals(List.of(new HueSceneSummary("downstairs_evening", "Evening", "zones/downstairs", "Downstairs",
+                "zone", 34)), catalog.view().scenes());
     }
 
     @DisplayName("Starting schedules the refresh at the configured interval and one refresh now")
@@ -249,9 +210,9 @@ public class HueSceneCatalogTest {
                 eq(Duration.ofMillis(300_000L)));
         ArgumentCaptor<Runnable> now = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler).schedule(now.capture(), eq(INSTANT));
-        when(hueBridgeClient.getResources()).thenReturn("{\"data\":[]}");
+        when(homeControlHue.catalogue()).thenReturn(Optional.of(CATALOGUE));
         now.getValue().run();
-        verify(hueBridgeClient).getResources();
+        verify(homeControlHue).catalogue();
     }
 
     @DisplayName("Destroying cancels the scheduled refresh")
@@ -298,5 +259,40 @@ public class HueSceneCatalogTest {
         verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(INSTANT.plusMillis(60_000L)),
                 eq(Duration.ofMillis(60_000L)));
         verify(scheduler, org.mockito.Mockito.times(1)).schedule(any(Runnable.class), eq(INSTANT));
+    }
+
+    @DisplayName("A start or stop scene of another group, or not in the catalogue, is warned about once")
+    @Test
+    public void warnsOnScenesOutsideTheGroup() {
+        when(lightingSettings.getGroup()).thenReturn("rooms/lounge");
+        when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+        when(lightingSettings.getStopScene()).thenReturn("no_such_scene");
+
+        try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
+            refreshWith(CATALOGUE);
+            refreshWith(CATALOGUE);
+
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().get(0).contains("guest_room_relax belongs to zones/guest_room"));
+            assertTrue(log.warnings().get(0).contains("no_such_scene is not in hue-service's catalogue"));
+        }
+    }
+
+    @DisplayName("Scenes of the dimmed group raise no warning; a fixed mistake can be warned about again")
+    @Test
+    public void quietWhenScenesBelongToTheGroup() {
+        when(lightingSettings.getGroup()).thenReturn("rooms/lounge");
+
+        try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("lounge_film");
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+            refreshWith(CATALOGUE);
+
+            assertEquals(2, log.warnings().size());
+        }
     }
 }

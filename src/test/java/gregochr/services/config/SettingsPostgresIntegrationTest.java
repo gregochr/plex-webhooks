@@ -1,6 +1,6 @@
 package gregochr.services.config;
 
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.events.PlaybackDatabaseLifecycle;
 import gregochr.support.EmbeddedPostgresSupport;
 import org.junit.jupiter.api.DisplayName;
@@ -104,7 +104,7 @@ public class SettingsPostgresIntegrationTest {
     }
 
     @MockitoBean
-    HueSceneController hueSceneController;
+    PlaybackLights playbackLights;
 
     @Autowired
     private MockMvc mockMvc;

@@ -7,12 +7,13 @@ dashboard.admin-tab-enabled=true
 # SSE Configuration
 sse.heartbeat-interval=10000
 
-# Hue Bridge Configuration
-hue.hub-address=YOUR_HUE_BRIDGE_IP
-hue.hub-id=YOUR_HUE_BRIDGE_ID
-hue.application-key=YOUR_HUE_APPLICATION_KEY
-hue.start-scene=YOUR_START_SCENE_ID
-hue.stop-scene=YOUR_STOP_SCENE_ID
+# Hue lighting, through hue-service (home-control). The bridge address and app key live in hue-service, not here.
+hue.service-url=http://127.0.0.1:8782
+# The room or zone to dim, as hue-service names it: rooms/<key> or zones/<key>
+hue.group=rooms/YOUR_ROOM_KEY
+# hue-service scene keys (<groupkey>_<scenekey>), from its GET /v1/catalogue
+hue.start-scene=YOUR_START_SCENE_KEY
+hue.stop-scene=YOUR_STOP_SCENE_KEY
 hue.status-interval=10000
 hue.scene-catalog-interval=300000
 
@@ -20,12 +21,12 @@ hue.scene-catalog-interval=300000
 dirigera.hub-address=YOUR_DIRIGERA_HUB_IP
 dirigera.status-interval=10000
 
-# PLEX Movie Command Configuration
+# PLEX Movie Command Configuration (scrobble is the credits: the lights fade back to how they were)
 plex.movie-play-enabled=true
 plex.movie-resume-enabled=true
 plex.movie-stop-enabled=true
 plex.movie-pause-enabled=true
-plex.movie-scrobble-enabled=false
+plex.movie-scrobble-enabled=true
 
 # PLEX TV Show (episode) Command Configuration
 plex.episode-play-enabled=false

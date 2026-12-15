@@ -1,7 +1,8 @@
 # Development, gates and CI
 
 What runs where, and how to run it yourself. Ported from goldenhour's `dev-and-testing.md` on 2026-11-07 and adapted
-to this single-module, private, database-free app. When you change a gate or a workflow, update this file in the
+to this single-module, database-free app (the repo is public). Its standards are home-control's (`CLAUDE.md`,
+"Engineering standards"); the gates still to be added are listed under "Uplift status". When you change a gate or a workflow, update this file in the
 same PR.
 
 ## Local setup
@@ -120,13 +121,35 @@ diff-cover target/site/jacoco/jacoco.xml --src-roots src/main/java --compare-bra
 The report must show real percentages. "No lines with coverage information" on a diff that touches
 `src/main/java` means the path mapping is wrong, and CI fails it.
 
+## Merge rules and standards
+
+A PR merges (squash, `--match-head-commit`) only when, on its exact head: CI is green; Codex has given 👍; no review
+thread is unresolved; and, once SonarCloud is wired in, it shows zero open issues (code smells included). Never lower
+a threshold or add a suppression or exclusion without asking the owner. Behaviour findings are fixed in their PR;
+only style-only nits go to `docs/NITS.md`, and they are swept before a release. Tests are deterministic, PIT survivors
+that point at untested behaviour are killed, and foundational PRs get two independent review lenses before they open.
+The rules in full are in `CLAUDE.md` and `AGENTS.md`.
+
+## Uplift status (to home-control's bar, started 2026-12-15)
+
+| Gate | Status |
+|---|---|
+| Per-class JaCoCo 95/90, SpotBugs + FindSecBugs, changed-lines coverage, frontend lint and coverage | Live |
+| Merge rules, nits ledger | This file, `CLAUDE.md`, `AGENTS.md`, `docs/NITS.md` |
+| CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
+| actionlint, hadolint, yamllint, Prettier check | Uplift PR 3 |
+| maven-enforcer, dependency analysis, bundle coverage 95/90 | Uplift PR 4 |
+| SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
+
+Each PR in the table updates its row when it merges.
+
 ## Other runs
 
 | What | Command | Where it runs |
 |---|---|---|
 | PIT mutation testing | `./mvnw test-compile pitest:mutationCoverage -Dfrontend.skip=true` | Weekly (`pitest.yml`), never on PRs. PIT 1.30.1 with pitest-junit5-plugin 1.2.3 (JUnit 6). Threshold 98 (`pitest.mutation.threshold`), measured 99% (264/267) after Phase 3 on 2026-11-07; the 3 survivors are 2 equivalent mutants and `SecurityConfig.securityFilterChain` returning null, which PIT cannot kill through a cached Spring context. With ~4 survivors of headroom, a new equivalent mutant can turn the weekly run red: decide then whether it is a test gap or equivalent. `postgres`-tagged tests, `PostgresPlaybackEventRepository`, `PostgresSettingsRepository` and `PlaybackDatabaseConfig` are excluded from PIT (D2, D3): keep logic out of them. Narrow with `-Dpit.targetClasses='gregochr.services.sse.*'`. Takes a few minutes locally. |
 | Live third-party APIs | `./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -Dfrontend.skip=true` | Weekly (`real-api-smoke.yml`), which fails if 0 tests ran. |
-| OWASP Dependency-Check | `./mvnw dependency-check:check` (needs `NVD_API_KEY`) | **Not in CI** until a valid `NVD_API_KEY` secret is set (the current one is rejected by NVD). Fails on CVSS ≥ 7; suppressions in `owasp-suppressions.xml`. |
+| OWASP Dependency-Check | `./mvnw dependency-check:check` (needs `NVD_API_KEY`) | Fails on CVSS ≥ 7; suppressions in `owasp-suppressions.xml`. Moving into CI as `security-scan.yml` (uplift PR 2); until that merges it is not in CI. |
 
 ## CI workflows (`.github/workflows/`)
 
@@ -162,7 +185,7 @@ the workflow is green; the next failure opens a new one.
 
 ### `dependabot-auto-merge.yml`
 
-There is no branch protection (private repo, free plan), so GitHub's native auto-merge cannot wait for CI. This
+There is no branch protection yet, so GitHub's native auto-merge cannot wait for CI. This
 workflow is the gate:
 
 1. **Label** (on the Dependabot PR event): `dependabot/fetch-metadata` decides the update type. Minor and patch

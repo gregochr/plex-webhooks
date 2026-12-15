@@ -93,6 +93,8 @@ npm audit --audit-level=high
 
 Gate on the exit code. In order:
 
+0. **maven-enforcer** (`enforce-toolchain`, at `validate`): Java 25 or newer, Maven 3.9 or newer,
+   `requireUpperBoundDeps` (dependency convergence) and `banDuplicatePomDependencyVersions`.
 1. **Checkstyle** 13 at `validate` (seconds): `.checkstyle/checkstyle.xml`, Google style with 4-space indentation.
    `IllegalImport` bans Jackson 2 (`com.fasterxml.jackson.databind`/`.core`) in the app's code.
 2. **Tests**: every test except those tagged `real-api` (`surefire.excludedGroups`). Tags: none = unit,
@@ -105,7 +107,8 @@ Gate on the exit code. In order:
    - every class **95% line, 90% branch**, with **no exceptions** (the last overrides were removed in Phase 2,
      2026-11-07). If a class genuinely cannot reach the bar, an override at its measured figure needs an XML
      comment naming the exact unreachable line and why, as goldenhour does; never exclude a class from checking;
-   - a bundle rule (80% line) is the backstop.
+   - a bundle rule (95% line, 90% branch, `jacoco.line.coverage.minimum` and `jacoco.branch.coverage.minimum`) is
+     the backstop.
    - A class with no branches has no branch ratio, and JaCoCo skips that counter.
 4. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
    `spotbugs.version` (4.10.5), separate from the plugin's: an engine older than the class-file version cannot read
@@ -138,7 +141,8 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | Merge rules, nits ledger | This file, `CLAUDE.md`, `AGENTS.md`, `docs/NITS.md` |
 | CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
 | actionlint, hadolint, yamllint, Prettier check | Live (uplift PR 3) |
-| maven-enforcer, dependency analysis, bundle coverage 95/90 | Uplift PR 4 |
+| maven-enforcer, bundle coverage 95/90 | Live (uplift PR 4) |
+| `maven-dependency-plugin:analyze-only` (failOnWarning) | Held: needs the owner's approval of an exact-artifact ignore list for runtime-only dependencies (ADR-0026 in home-control) |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 
 Each PR in the table updates its row when it merges.

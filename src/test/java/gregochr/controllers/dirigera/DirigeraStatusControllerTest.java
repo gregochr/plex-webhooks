@@ -2,6 +2,7 @@ package gregochr.controllers.dirigera;
 
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.services.sse.SseService;
+import gregochr.support.LogCapture;
 import gregochr.support.TaskSchedulers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -225,5 +226,18 @@ public class DirigeraStatusControllerTest {
                 ArgumentCaptor.forClass(Runnable.class).capture(),
                 eq(Instant.parse("2024-03-15T12:00:30Z")), eq(Duration.ofSeconds(30)));
         verifyNoMoreInteractions(scheduler);
+    }
+
+    @DisplayName("A connection test logs the outcome and never the hub's address")
+    @Test
+    public void connectionTestLogsNoAddress() {
+        try (LogCapture log = new LogCapture(DirigeraStatusController.class)) {
+            controller.testConnection();
+            connectFailure = new IOException("Connection refused");
+            controller.testConnection();
+
+            assertEquals(1, log.warnings().size());
+            assertFalse(log.warnings().get(0).contains(HUB));
+        }
     }
 }

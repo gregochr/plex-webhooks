@@ -500,4 +500,63 @@ public class PlaybackServiceTest {
         assertTrue(first.isCompletedExceptionally());
         assertEquals("media.resume", second.join().event());
     }
+
+    @DisplayName("An Error while an event runs releases its waiter and is not swallowed")
+    @Test
+    public void submitReleasesTheWaiterOnAnError() {
+        List<Runnable> waiting = new ArrayList<>();
+        PlaybackService queued = queuedService(waiting, 8);
+        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown())).thenThrow(new AssertionError("broken"));
+        CompletableFuture<PlaybackEvent> failing = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+
+        AssertionError thrown = org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+                () -> waiting.get(0).run());
+
+        assertEquals("broken", thrown.getMessage());
+        assertTrue(failing.isCompletedExceptionally());
+    }
+
+    @DisplayName("Events dropped when the queue is shut down release their waiters")
+    @Test
+    public void shutdownReleasesQueuedWaiters() throws InterruptedException {
+        EventQueue real = new EventQueue();
+        PlaybackService queued = new PlaybackService(playbackLights, configService,
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                history, FIXED, Optional.empty(), real);
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        real.offer(() -> {
+            running.countDown();
+            try {
+                never.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(running.await(10, TimeUnit.SECONDS));
+        CompletableFuture<PlaybackEvent> waiting = queued.submit(episodeCommand(PlexEvent.PAUSE),
+                episodePayload("media.pause"), RAW, "plex");
+
+        real.destroy();
+
+        assertTrue(waiting.isCompletedExceptionally());
+        org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.CancellationException.class,
+                waiting::join);
+    }
+
+    @DisplayName("An event submitted after the queue was shut down is recorded as FAILED, not left waiting")
+    @Test
+    public void submitAfterShutdown() {
+        EventQueue real = new EventQueue();
+        real.destroy();
+        PlaybackService queued = new PlaybackService(playbackLights, configService,
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                history, FIXED, Optional.empty(), real);
+
+        PlaybackEvent event = queued.submit(episodeCommand(PlexEvent.PAUSE), episodePayload("media.pause"), RAW,
+                "plex").join();
+
+        assertEquals(PlexOutcome.Kind.FAILED, event.outcome());
+    }
 }

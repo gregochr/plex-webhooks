@@ -135,7 +135,7 @@ public class PlexEventFlowTest {
         post("media-play-movie.json");
         post("media-scrobble-movie.json");
         post("media-stop-movie.json");
-        clock.advance(java.time.Duration.ofMillis(LENGTH_MS - CREDITS_MS));
+        clock.advance(java.time.Duration.ofMillis(LENGTH_MS - CREDITS_MS + 5_000));
         post("media-play-movie.json");
 
         verify(hue, Mockito.times(2)).snapshot(GROUP);

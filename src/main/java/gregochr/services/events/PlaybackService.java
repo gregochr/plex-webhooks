@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -91,13 +92,19 @@ public class PlaybackService {
         boolean queued = queue.offer(() -> {
             try {
                 result.complete(process(command, payload, rawPayload, source));
-            } catch (RuntimeException e) {
-                LOGGER.warn("[ Plex event {} could not be recorded: {} ]", command.getEvent(), e.getMessage());
-                result.completeExceptionally(e);
+            } catch (Throwable t) {
+                // Whoever waits (the Debug endpoint) must always be released, even by an Error.
+                result.completeExceptionally(t);
+                if (t instanceof Error error) {
+                    throw error;
+                }
+                LOGGER.warn("[ Plex event {} could not be recorded: {} ]", command.getEvent(), t.getMessage());
             }
-        });
+        }, () -> result.completeExceptionally(new CancellationException("The playback queue was shut down")));
         if (!queued) {
-            LOGGER.warn("[ The playback queue is full ({} events waiting), so Plex event {} was not run ]",
+            // The event is dropped and only recorded, so it is recorded after later events that were queued. A
+            // dropped stop leaves its session open until the film's own end time passes (PlaybackLights).
+            LOGGER.warn("[ The playback queue is full or shut down ({} events fit), so Plex event {} was dropped ]",
                     EventQueue.CAPACITY, command.getEvent());
             result.complete(record(command, payload, rawPayload, source, PlexOutcome.of(PlexOutcome.Kind.FAILED)));
         }

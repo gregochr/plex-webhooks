@@ -25,3 +25,10 @@ event as failed with a warning), so a pause and a resume can no longer swap. A s
 arrives no longer leaves a film's session open: a rewatch is dimmed. A command that hue-service answers `stale` or
 `queue-full` is retried once. The Debug endpoint only recalls scenes and no longer touches a real playback's session.
 Logs no longer carry the Plex payload or titles. The `skipLights` flag name awaits CineFilm's decision.
+
+### Fixed — Review follow-ups: sessions, the debug wait, and more logs without personal data
+
+A stop of another item no longer ends a film's session or cuts its fade; the session now ends at the film's own end
+time (plus five seconds), so a pause or a no-snapshot credits can no longer make a play of the same film look like a
+rewatch. The Debug endpoint stops waiting after 60 s (504) and is released if the queue shuts down or an event fails.
+The dashboard's SSE client address and browser, and the DIRIGERA hub's address, are no longer logged.

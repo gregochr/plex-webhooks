@@ -61,10 +61,14 @@ Focus on:
   an outcome, never an exception.
 - **The session lives in memory.** A restart of CineLight during the credits loses the restored marker (the fade
   itself keeps running in hue-service); a later pause or stop of that film recalls a scene as it would mid-film. A
-  `media.stop` ends the session even when its rule is off or the playback skips the lights, and a `media.play` of an
-  item whose restore has finished fading starts a new session, so a lost stop cannot make a rewatch undimmed.
+  `media.stop` of the session's own item ends it even when its rule is off or the playback skips the lights (another
+  item's stop, a track on another player, leaves it alone). The session expires on its own end time (the credits event's
+  time plus what was left of the film, plus a 5 s margin): a `media.play` of the item after that starts a new session,
+  so a lost or dropped stop cannot make a rewatch undimmed, and a pause or a no-snapshot credits during the fade does
+  not make a play look like a rewatch.
 - **Nothing personal is logged.** `POST /plex` logs the event, media type and ratingKey; never the payload, titles,
-  account, player or addresses, at any level.
+  account, player or addresses, at any level. The same holds for the SSE clients (no address or browser) and the
+  DIRIGERA hub (no address).
 - **The Debug endpoint only recalls scenes.** Its synthetic events have no item, so they stay outside the playback
   session.
 - **hue-service is the only path to the bridge.** CineLight keeps no bridge address, id or key; the Hue TLS decisions

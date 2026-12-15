@@ -51,6 +51,12 @@ public class PlaybackLights {
     /** The fade into the start and stop scenes (STEP-9 section 4). */
     static final int TRANSITION_MS = 10_000;
 
+    /**
+     * Slack after a fade or a film ends before a new play counts as a new one: CineLight's clock starts the fade when
+     * hue-service answers, and hue-service may start it a little later.
+     */
+    static final long FADE_END_MARGIN_MS = 5_000;
+
     private final HomeControlHue hue;
     private final LightingSettings settings;
     private final Clock clock;
@@ -59,8 +65,18 @@ public class PlaybackLights {
     private String playedKey;
     /** The item the session has restored, so the film's end leaves the room alone. */
     private String restoredKey;
-    /** When CineLight's own last restore ends, in epoch milliseconds; 0 when none is fading. */
+    /**
+     * When CineLight's own last restore ends, in epoch milliseconds; 0 when none is fading. A recall cancels the fade
+     * and resets this, so it answers "is my restore still fading", for the snapshot rule only.
+     */
     private long restoreEndsAtMillis;
+    /**
+     * When the restored item's film ends, in epoch milliseconds: the credits event's time plus what was left of the
+     * film. Unlike {@link #restoreEndsAtMillis} a recall (a pause during the credits, the stop scene when there was
+     * no snapshot) does not reset it, so a play of the item before then is still the film ending, and a play after
+     * it is a rewatch that starts a new session.
+     */
+    private long sessionEndsAtMillis;
 
     public PlaybackLights(HomeControlHue hue, LightingSettings settings, Clock clock) {
         this.hue = hue;
@@ -121,8 +137,9 @@ public class PlaybackLights {
             playedKey = null;
             restoredKey = null;
         }
-        if (restoredKey(key) && clock.millis() >= restoreEndsAtMillis) {
-            // The film's fade has finished and the item plays again: a rewatch whose stop was lost or gated.
+        if (restoredKey(key) && clock.millis() >= sessionEndsAtMillis + FADE_END_MARGIN_MS) {
+            // The film has ended and the item plays again: a rewatch whose stop was lost or gated.
+            // (A stop dropped by a full queue is the same: the session expires on its own end time.)
             playedKey = null;
             restoredKey = null;
         }
@@ -138,7 +155,7 @@ public class PlaybackLights {
 
     private void snapshotIfNeeded() {
         String group = settings.getGroup();
-        if (clock.millis() < restoreEndsAtMillis) {
+        if (restoreEndsAtMillis > 0 && clock.millis() < restoreEndsAtMillis + FADE_END_MARGIN_MS) {
             LOGGER.info("[ Not snapshotting {}: CineLight's own restore is still fading ]", group);
             return;
         }
@@ -163,35 +180,40 @@ public class PlaybackLights {
         long duration = playback.duration();
         if (position == null || duration <= 0) {
             LOGGER.warn("[ The credits event has no usable position or length, recalling the stop scene ]");
-            return stopSceneAfterCredits(key);
+            return stopSceneAfterCredits(key, 0);
         }
         long clamped = Math.clamp(position, 0, duration);
         HueResult result = hue.restore(settings.getGroup(), clamped, duration);
         if (result.ok()) {
             restoredKey = key;
             restoreEndsAtMillis = clock.millis() + (duration - clamped);
+            sessionEndsAtMillis = restoreEndsAtMillis;
             return PlexOutcome.restored();
         }
         if (result.isNoSnapshot()) {
             LOGGER.info("[ No snapshot to restore, recalling the stop scene ]");
-            return stopSceneAfterCredits(key);
+            return stopSceneAfterCredits(key, duration - clamped);
         }
         LOGGER.warn("[ Restore of {} failed: {} ]", settings.getGroup(), result);
         return PlexOutcome.of(PlexOutcome.Kind.FAILED);
     }
 
-    private PlexOutcome stopSceneAfterCredits(String key) {
+    private PlexOutcome stopSceneAfterCredits(String key, long remainingMs) {
         PlexOutcome outcome = recall(settings.getStopScene());
         if (outcome.isApplied()) {
             restoredKey = key;
+            sessionEndsAtMillis = clock.millis() + remainingMs;
         }
         return outcome;
     }
 
     private PlexOutcome stop(String key, PlexOutcome gated) {
         boolean restored = restoredKey(key);
-        playedKey = null;
-        restoredKey = null;
+        // Only the session's own item ends it: another player's stop (a track, say) must not end the film's session.
+        if (key.equals(playedKey) || restored) {
+            playedKey = null;
+            restoredKey = null;
+        }
         if (gated != null) {
             return gated;
         }

@@ -175,11 +175,11 @@ public class PlaybackLightsTest {
         lights.handle(PlexEvent.STOP, FILM);
     }
 
-    @DisplayName("No snapshot for a film that starts one millisecond before CineLight's own restore has ended")
+    @DisplayName("No snapshot for a film that starts one millisecond before CineLight's own restore (and margin) ended")
     @Test
     public void noSnapshotWhileOwnRestoreFades() {
         filmEndsWithRestoreFading();
-        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS - 1));
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS + PlaybackLights.FADE_END_MARGIN_MS - 1));
 
         PlexOutcome outcome = lights.handle(PlexEvent.PLAY, OTHER);
 
@@ -187,11 +187,11 @@ public class PlaybackLightsTest {
         verify(hue, Mockito.times(1)).snapshot(GROUP);
     }
 
-    @DisplayName("A snapshot for a film that starts exactly when CineLight's own restore ends")
+    @DisplayName("A snapshot for a film that starts exactly when CineLight's own restore and the margin have ended")
     @Test
     public void snapshotOnceTheOwnRestoreHasEnded() {
         filmEndsWithRestoreFading();
-        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS));
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS + PlaybackLights.FADE_END_MARGIN_MS));
 
         lights.handle(PlexEvent.PLAY, OTHER);
 
@@ -493,22 +493,22 @@ public class PlaybackLightsTest {
         verify(hue, Mockito.times(2)).restore(GROUP, CREDITS_MS, LENGTH_MS);
     }
 
-    @DisplayName("A play one millisecond before the fade ends is still the film ending: nothing happens")
+    @DisplayName("A play one millisecond before the film's end plus the margin is still the film ending")
     @Test
     public void playBeforeTheFadeEnds() {
         lights.handle(PlexEvent.PLAY, FILM);
         lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
-        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS - 1));
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS + PlaybackLights.FADE_END_MARGIN_MS - 1));
 
         assertEquals(PlexOutcome.Kind.IGNORED_NO_CHANGE, lights.handle(PlexEvent.PLAY, FILM).kind());
     }
 
-    @DisplayName("A play exactly when the fade ends starts a new session")
+    @DisplayName("A play exactly at the film's end plus the margin starts a new session")
     @Test
     public void playWhenTheFadeEnds() {
         lights.handle(PlexEvent.PLAY, FILM);
         lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
-        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS));
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS + PlaybackLights.FADE_END_MARGIN_MS));
 
         assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
     }
@@ -547,5 +547,107 @@ public class PlaybackLightsTest {
         when(hue.recallScene(START, FADE_MS)).thenReturn(HueResult.unreachable());
 
         assertEquals(PlexOutcome.Kind.FAILED, lights.recallOnly(PlexEvent.PLAY).kind());
+    }
+
+    @DisplayName("A gated stop of another item (a track on another player) leaves the film's session and fade alone")
+    @Test
+    public void gatedStopOfAnotherItemKeepsTheSession() {
+        PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+
+        assertEquals(ruleOff, lights.stop(OTHER, ruleOff));
+
+        assertEquals(PlexOutcome.Kind.IGNORED_NO_CHANGE, lights.handle(PlexEvent.STOP, FILM).kind());
+        verify(hue, Mockito.never()).recallScene(STOP, FADE_MS);
+        verify(hue, Mockito.times(1)).restore(GROUP, CREDITS_MS, LENGTH_MS);
+    }
+
+    @DisplayName("A gated stop of another item, while the film plays, does not end the film's session either")
+    @Test
+    public void gatedStopOfAnotherItemWhilePlaying() {
+        PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        lights.stop(OTHER, ruleOff);
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+    }
+
+    @DisplayName("With no snapshot the credits recall the stop scene, and a play of the film during them does nothing")
+    @Test
+    public void playDuringCreditsAfterNoSnapshot() {
+        when(hue.restore(GROUP, CREDITS_MS, LENGTH_MS)).thenReturn(HueResult.failure(409, "conflict", "no-snapshot"));
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(1_000));
+
+        assertEquals(PlexOutcome.Kind.IGNORED_NO_CHANGE, lights.handle(PlexEvent.PLAY, FILM).kind());
+
+        verify(hue, Mockito.times(1)).recallScene(START, FADE_MS);
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+    }
+
+    @DisplayName("After the credits' stop scene (no snapshot) the session still expires with the film")
+    @Test
+    public void noSnapshotSessionExpiresWithTheFilm() {
+        when(hue.restore(GROUP, CREDITS_MS, LENGTH_MS)).thenReturn(HueResult.failure(409, "conflict", "no-snapshot"));
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS + PlaybackLights.FADE_END_MARGIN_MS));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+    }
+
+    @DisplayName("A pause during the credits does not make a later play of the film a new session")
+    @Test
+    public void playAfterScrobbleAndPause() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        lights.handle(PlexEvent.PAUSE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(1_000));
+
+        assertEquals(PlexOutcome.Kind.IGNORED_NO_CHANGE, lights.handle(PlexEvent.PLAY, FILM).kind());
+
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+        verify(hue, Mockito.times(1)).recallScene(START, FADE_MS);
+    }
+
+    @DisplayName("A credits event with no position leaves a session that ends at once, so a later play is a new one")
+    @Test
+    public void creditsWithoutPositionEndImmediately() {
+        Playback noPosition = new Playback("48213", null, LENGTH_MS);
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, noPosition);
+        clock.advance(Duration.ofMillis(PlaybackLights.FADE_END_MARGIN_MS));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+    }
+
+    @DisplayName("A stop during the fade ends the session, and a later play of the same item is a new one")
+    @Test
+    public void stopDuringTheFadeThenPlay() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        lights.handle(PlexEvent.STOP, FILM);
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+
+        // CineLight's own restore is still fading, so the room is not snapshotted at its half-restored state.
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+        verify(hue, Mockito.times(2)).recallScene(START, FADE_MS);
+    }
+
+    @DisplayName("A different film that starts while the fade runs is a new session and is not snapshotted")
+    @Test
+    public void differentFilmDuringTheFade() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(1_000));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, OTHER));
+
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
     }
 }

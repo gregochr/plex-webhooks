@@ -4,6 +4,7 @@ import gregochr.commands.PlexOutcome;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.services.events.NowPlaying;
 import gregochr.services.events.PlaybackEvent;
+import gregochr.support.LogCapture;
 import gregochr.support.TaskSchedulers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +25,7 @@ import java.util.function.LongFunction;
 import static gregochr.support.TestClocks.FIXED;
 import static gregochr.support.TestClocks.INSTANT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -411,5 +413,22 @@ public class SseServiceTest {
                 ArgumentCaptor.forClass(Runnable.class).capture(),
                 eq(Instant.parse("2024-03-15T12:00:30Z")), eq(Duration.ofSeconds(30)));
         verifyNoMoreInteractions(scheduler);
+    }
+
+    @DisplayName("Connecting, reconnecting and heartbeating log no address or browser of the dashboard's client")
+    @Test
+    public void logsNothingPersonal() {
+        try (LogCapture serviceLog = new LogCapture(SseService.class);
+                LogCapture clientLog = new LogCapture(SseClient.class)) {
+            subscribe("client-1");
+            subscribe("client-1");
+            service.heartbeat();
+
+            String everything = String.join("\n", serviceLog.infos()) + String.join("\n", clientLog.infos());
+            assertFalse(serviceLog.infos().isEmpty());
+            for (String personal : List.of(IP, "Chrome", "Macintosh", "Mozilla", "Mac OS X")) {
+                assertFalse(everything.contains(personal), personal);
+            }
+        }
     }
 }

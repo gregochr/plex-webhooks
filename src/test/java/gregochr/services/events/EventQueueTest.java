@@ -1,15 +1,18 @@
 package gregochr.services.events;
 
+import gregochr.support.LogCapture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("Event Queue Tests")
@@ -64,11 +67,9 @@ public class EventQueueTest {
             throw new IllegalStateException("boom");
         }));
 
-        try {
-            runAll();
-        } catch (IllegalStateException expected) {
-            assertEquals("boom", expected.getMessage());
-        }
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, this::runAll);
+
+        assertEquals("boom", thrown.getMessage());
 
         assertTrue(queue.offer(() -> { }));
     }
@@ -110,5 +111,72 @@ public class EventQueueTest {
         queue.destroy();
 
         assertTrue(queue.offer(() -> { }));
+    }
+
+    @DisplayName("An executor that refuses the task leaves no place taken, and the offer is refused")
+    @Test
+    public void rejectedExecutionFreesItsPlace() {
+        boolean[] refuse = {true};
+        EventQueue queue = new EventQueue(task -> {
+            if (refuse[0]) {
+                throw new RejectedExecutionException("shut down");
+            }
+            waiting.add(task);
+        }, 1);
+
+        assertFalse(queue.offer(() -> { }));
+        refuse[0] = false;
+
+        assertTrue(queue.offer(() -> { }));
+    }
+
+    @DisplayName("After the application's queue is destroyed an offer is refused, not thrown")
+    @Test
+    public void offerAfterDestroy() {
+        EventQueue queue = new EventQueue();
+        queue.destroy();
+
+        assertFalse(queue.offer(() -> { }));
+        assertFalse(queue.offer(() -> { }));
+    }
+
+    @DisplayName("Destroying the queue tells the owner of every event it dropped unrun, and warns with the count")
+    @Test
+    public void destroyReportsDroppedEvents() throws InterruptedException {
+        EventQueue queue = new EventQueue();
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        List<String> dropped = java.util.Collections.synchronizedList(new ArrayList<>());
+        assertTrue(queue.offer(() -> {
+            running.countDown();
+            try {
+                never.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, () -> dropped.add("running")));
+        assertTrue(running.await(10, TimeUnit.SECONDS));
+        assertTrue(queue.offer(() -> { }, () -> dropped.add("second")));
+        assertTrue(queue.offer(() -> { }, () -> dropped.add("third")));
+
+        try (LogCapture log = new LogCapture(EventQueue.class)) {
+            queue.destroy();
+
+            assertEquals(List.of("second", "third"), dropped);
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().get(0).contains("2 events"));
+        }
+    }
+
+    @DisplayName("Destroying an idle queue says nothing")
+    @Test
+    public void destroyWhenIdle() {
+        EventQueue queue = new EventQueue();
+
+        try (LogCapture log = new LogCapture(EventQueue.class)) {
+            queue.destroy();
+
+            assertEquals(0, log.warnings().size());
+        }
     }
 }

@@ -76,8 +76,7 @@ public class SseService {
         // Close any existing connection for this client (reconnect scenario)
         SseClient existingClient = this.clients.remove(clientId);
         if (existingClient != null) {
-            LOGGER.info("SSE client reconnecting: {} ({}) from {}",
-                    clientId, existingClient.getBrowserInfo(), existingClient.ipAddress());
+            LOGGER.info("SSE client reconnecting: {}", clientId);
             existingClient.emitter().complete();
         }
 
@@ -91,8 +90,7 @@ public class SseService {
 
         SseClient client = new SseClient(clientId, emitter, userAgent, ipAddress, clock.instant());
         clients.put(clientId, client);
-        LOGGER.info("SSE client connected: {} ({}) from {}. Total clients: {}",
-                clientId, client.getBrowserInfo(), ipAddress, clients.size());
+        LOGGER.info("SSE client connected: {}. Total clients: {}", clientId, clients.size());
 
         // Send initial event to trigger browser's onopen
         try {
@@ -176,7 +174,7 @@ public class SseService {
         LOGGER.info("Sending heartbeat to {} clients", this.clients.size());
         this.clients.forEach((clientId, client) -> {
             try {
-                LOGGER.info("Sending heartbeat to {} ({})", clientId, client.toString());
+                LOGGER.debug("Sending heartbeat to {}", clientId);
                 client.emitter().send(SseEmitter.event()
                         .name("heartbeat")
                         .data("{}", MediaType.APPLICATION_JSON));

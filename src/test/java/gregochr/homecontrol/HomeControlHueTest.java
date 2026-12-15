@@ -87,7 +87,7 @@ public class HomeControlHueTest {
     }
 
     private String hungUrl() throws IOException {
-        hung = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        hung = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         return "http://127.0.0.1:" + hung.getLocalPort();
     }
 

@@ -12,14 +12,23 @@ import gregochr.services.plex.dto.PlexPayloadDto;
 import gregochr.services.plex.dto.PlexPlayerDto;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Sends a test event down the same pipeline as a real Plex webhook, so it runs the scene, is recorded in the history
@@ -32,10 +41,20 @@ public class DebugController {
     private static final String PLAYER_NAME = "CineLight debug";
     private static final JsonMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
-    private final PlaybackService playbackService;
+    /** The longest the Debug endpoint waits for its event to run behind the others on the playback queue. */
+    private static final Duration WAIT = Duration.ofSeconds(60);
 
+    private final PlaybackService playbackService;
+    private final Duration wait;
+
+    @Autowired
     public DebugController(PlaybackService playbackService) {
+        this(playbackService, WAIT);
+    }
+
+    DebugController(PlaybackService playbackService, Duration wait) {
         this.playbackService = playbackService;
+        this.wait = wait;
     }
 
     @PostMapping("/{command}")
@@ -51,11 +70,24 @@ public class DebugController {
 
         PlexPayloadDto payload = new PlexPayloadDto(plexCommand.getEvent(),
                 new PlexMetadataDto(eventTitle, 0, type), new PlexPlayerDto(PLAYER_NAME));
-        PlaybackEvent event = playbackService.submit(plexCommand, payload, syntheticPayload(payload), "debug").join();
+        PlaybackEvent event = await(playbackService.submit(plexCommand, payload, syntheticPayload(payload), "debug"));
 
         return Map.of("command", command, "type", type, "success", event.outcome() == PlexOutcome.Kind.SCENE_APPLIED
                 || event.outcome() == PlexOutcome.Kind.RESTORED,
                 "outcome", event.outcome().name(), "id", event.id());
+    }
+
+    private PlaybackEvent await(CompletableFuture<PlaybackEvent> queued) {
+        try {
+            return queued.orTimeout(wait.toMillis(), TimeUnit.MILLISECONDS).join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof TimeoutException) {
+                throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "The event queue is busy");
+            }
+            throw e;
+        } catch (CancellationException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The event queue was shut down");
+        }
     }
 
     /** A payload of the same shape Plex sends, built by Jackson so a title can never break out of the JSON. */

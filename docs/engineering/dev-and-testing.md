@@ -137,7 +137,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | Per-class JaCoCo 95/90, SpotBugs + FindSecBugs, changed-lines coverage, frontend lint and coverage | Live |
 | Merge rules, nits ledger | This file, `CLAUDE.md`, `AGENTS.md`, `docs/NITS.md` |
 | CodeQL, OWASP Dependency-Check in CI, Dependabot for Docker | Uplift PR 2 |
-| actionlint, hadolint, yamllint, Prettier check | Uplift PR 3 |
+| actionlint, hadolint, yamllint, Prettier check | Live (uplift PR 3) |
 | maven-enforcer, dependency analysis, bundle coverage 95/90 | Uplift PR 4 |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 

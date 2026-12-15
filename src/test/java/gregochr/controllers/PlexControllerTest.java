@@ -1,6 +1,8 @@
 package gregochr.controllers;
 
+import gregochr.commands.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
+import gregochr.support.LogCapture;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
@@ -26,6 +28,7 @@ import java.util.Optional;
 
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -120,7 +123,7 @@ public class PlexControllerTest {
     public void stopMovieStopsScene() {
         controller.plexEvent(payload("media.stop", "movie"));
 
-        verify(playbackLights).handle(PlexEvent.STOP, WITH_DURATION);
+        verify(playbackLights).stop(WITH_DURATION, null);
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -214,5 +217,25 @@ public class PlexControllerTest {
         assertThrows(JacksonException.class, () -> controller.plexEvent("not json"));
 
         verifyNoInteractions(sseService, playbackLights);
+    }
+
+    @DisplayName("Handling a webhook logs the event, media type and ratingKey, and nothing of the payload or title")
+    @Test
+    public void logsNothingPersonal() {
+        String body = "{\"event\":\"media.play\",\"Account\":{\"title\":\"alice\"},"
+                + "\"Player\":{\"title\":\"Den\",\"publicAddress\":\"203.0.113.42\"},"
+                + "\"Metadata\":{\"type\":\"movie\",\"title\":\"Good Will Hunting\",\"ratingKey\":\"48213\","
+                + "\"duration\":7620000}}";
+
+        try (LogCapture controllerLog = new LogCapture(PlexController.class);
+                LogCapture commandLog = new LogCapture(PlexCommand.class)) {
+            controller.plexEvent(body);
+
+            assertEquals(List.of("[ Plex event media.play for movie 48213 ]"), controllerLog.infos());
+            String everything = String.join("\n", controllerLog.infos()) + String.join("\n", commandLog.infos());
+            for (String personal : List.of("alice", "Den", "203.0.113.42", "Good Will Hunting")) {
+                assertFalse(everything.contains(personal), personal);
+            }
+        }
     }
 }

@@ -10,11 +10,13 @@ import gregochr.services.plex.dto.PlexPayloadDto;
 import gregochr.services.sse.SseService;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * The one pipeline every Plex event goes through, whether it came from the Plex webhook or the Debug endpoint:
@@ -43,14 +45,25 @@ public class PlaybackService {
     private final PlexPayloadSanitizer sanitizer;
     private final PlaybackHistory history;
     private final Clock clock;
+    private final EventQueue queue;
     private final Optional<PlaybackHistoryWriter> writer;
     private final Object lock = new Object();
     private long nextId = 1;
     private volatile NowPlaying nowPlaying = NowPlaying.idle();
 
+    /** A service whose {@link #submit} runs each event at once on the caller's thread (tests). */
     public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
             PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
             PlaybackHistory history, Clock clock, Optional<PlaybackHistoryWriter> writer) {
+        this(playbackLights, configService, plexCommandConfig, sseService, sanitizer, history, clock, writer,
+                EventQueue.inline());
+    }
+
+    @Autowired
+    public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
+            PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
+            PlaybackHistory history, Clock clock, Optional<PlaybackHistoryWriter> writer, EventQueue queue) {
+        this.queue = queue;
         this.playbackLights = playbackLights;
         this.configService = configService;
         this.plexCommandConfig = plexCommandConfig;
@@ -62,7 +75,38 @@ public class PlaybackService {
     }
 
     /**
-     * Runs, records and broadcasts one event. A {@link RuntimeException} from the Hue path is logged and recorded as
+     * Queues one event: it runs, is recorded and is broadcast on the playback queue's thread, in arrival order, and
+     * the caller does not wait. When the queue is full the event is not run: it is recorded as {@code FAILED}, as
+     * any other failure of the lights is, and a warning says so.
+     *
+     * @param command    the command to run
+     * @param payload    the parsed payload
+     * @param rawPayload the payload as JSON text
+     * @param source     {@code plex} or {@code debug}
+     * @return the recorded event, once it has run
+     */
+    public CompletableFuture<PlaybackEvent> submit(PlexCommand command, PlexPayloadDto payload, String rawPayload,
+            String source) {
+        CompletableFuture<PlaybackEvent> result = new CompletableFuture<>();
+        boolean queued = queue.offer(() -> {
+            try {
+                result.complete(process(command, payload, rawPayload, source));
+            } catch (RuntimeException e) {
+                LOGGER.warn("[ Plex event {} could not be recorded: {} ]", command.getEvent(), e.getMessage());
+                result.completeExceptionally(e);
+            }
+        });
+        if (!queued) {
+            LOGGER.warn("[ The playback queue is full ({} events waiting), so Plex event {} was not run ]",
+                    EventQueue.CAPACITY, command.getEvent());
+            result.complete(record(command, payload, rawPayload, source, PlexOutcome.of(PlexOutcome.Kind.FAILED)));
+        }
+        return result;
+    }
+
+    /**
+     * Runs, records and broadcasts one event on the caller's thread; the webhook uses {@link #submit}. A
+     * {@link RuntimeException} from the Hue path is logged and recorded as
      * {@code FAILED}; it never propagates, so the Plex webhook still answers 200.
      *
      * @param command    the command to run
@@ -72,7 +116,11 @@ public class PlaybackService {
      * @return the recorded event
      */
     public PlaybackEvent process(PlexCommand command, PlexPayloadDto payload, String rawPayload, String source) {
-        PlexOutcome outcome = runCommand(command);
+        return record(command, payload, rawPayload, source, runCommand(command));
+    }
+
+    private PlaybackEvent record(PlexCommand command, PlexPayloadDto payload, String rawPayload, String source,
+            PlexOutcome outcome) {
         String cleanPayload = sanitizer.sanitise(rawPayload);
         PlexMetadataDto metadata = payload.metadata() != null ? payload.metadata() : NO_METADATA;
         String mediaType = command.getMediaType() != null ? command.getMediaType().getType() : metadata.type();

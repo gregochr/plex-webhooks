@@ -4,6 +4,7 @@ import gregochr.commands.PlexCommand;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexOutcome;
+import gregochr.lights.Playback;
 import gregochr.services.events.PlaybackEvent;
 import gregochr.services.events.PlaybackService;
 import gregochr.services.plex.dto.PlexMetadataDto;
@@ -50,7 +51,7 @@ public class DebugController {
 
         PlexPayloadDto payload = new PlexPayloadDto(plexCommand.getEvent(),
                 new PlexMetadataDto(eventTitle, 0, type), new PlexPlayerDto(PLAYER_NAME));
-        PlaybackEvent event = playbackService.process(plexCommand, payload, syntheticPayload(payload), "debug");
+        PlaybackEvent event = playbackService.submit(plexCommand, payload, syntheticPayload(payload), "debug").join();
 
         return Map.of("command", command, "type", type, "success", event.outcome() == PlexOutcome.Kind.SCENE_APPLIED
                 || event.outcome() == PlexOutcome.Kind.RESTORED,
@@ -66,15 +67,20 @@ public class DebugController {
                         "duration", payload.metadata().duration())));
     }
 
+    /** A debug event only recalls a scene: it has no item, so it stays outside any real playback's session. */
     private static PlexCommand createCommand(String command, String title, PlexMediaType mediaType) {
         return switch (command) {
-            case "play" -> new PlexCommand(PlexEvent.PLAY, title, 0, mediaType);
-            case "stop" -> new PlexCommand(PlexEvent.STOP, title, 0, mediaType);
-            case "pause" -> new PlexCommand(PlexEvent.PAUSE, title, 0, mediaType);
-            case "resume" -> new PlexCommand(PlexEvent.RESUME, title, 0, mediaType);
-            case "scrobble" -> new PlexCommand(PlexEvent.SCROBBLE, title, 0, mediaType);
+            case "play" -> recallOnly(PlexEvent.PLAY, title, mediaType);
+            case "stop" -> recallOnly(PlexEvent.STOP, title, mediaType);
+            case "pause" -> recallOnly(PlexEvent.PAUSE, title, mediaType);
+            case "resume" -> recallOnly(PlexEvent.RESUME, title, mediaType);
+            case "scrobble" -> recallOnly(PlexEvent.SCROBBLE, title, mediaType);
             default -> new PlexCommand(command, mediaType);
         };
+    }
+
+    private static PlexCommand recallOnly(PlexEvent event, String title, PlexMediaType mediaType) {
+        return new PlexCommand(event, title, 0, mediaType, Playback.unknown(), false, true);
     }
 
     private static String defaultTitle(String command) {

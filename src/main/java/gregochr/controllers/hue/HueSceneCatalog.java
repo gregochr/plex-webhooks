@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -45,6 +46,8 @@ public class HueSceneCatalog {
     private final ScheduledTaskManager scheduledTaskManager;
     private volatile List<HueSceneSummary> scenes = List.of();
     private volatile Optional<HueCatalogue> catalogue = Optional.empty();
+    /** The last scene-group warning, so the same mistake is logged once and not every refresh. */
+    private volatile String lastSceneWarning = "";
 
     /** A scene key and its catalog entry, which is null when the key is not in the catalog. */
     public record Selection(String id, HueSceneSummary summary) {
@@ -130,10 +133,34 @@ public class HueSceneCatalog {
             catalogue = read;
             scenes = List.copyOf(summaries(read.get()));
             LOGGER.info("Scene catalog refreshed: {} scenes", scenes.size());
+            warnOnForeignScenes(read.get());
         } catch (RuntimeException e) {
             LOGGER.warn("Could not refresh the scene catalog, keeping the last one ({} scenes): {}",
                     scenes.size(), e.getMessage());
         }
+    }
+
+    /**
+     * Warns when the start or stop scene is not one of the dimmed group's own scenes: recalling it would light some
+     * other room, and the credits restore would not undo it.
+     */
+    private void warnOnForeignScenes(HueCatalogue read) {
+        String group = lightingSettings.getGroup();
+        List<String> problems = new ArrayList<>();
+        for (String key : List.of(lightingSettings.getStartScene(), lightingSettings.getStopScene())) {
+            Optional<HueCatalogue.Scene> scene = read.scenes().stream()
+                    .filter(candidate -> candidate.key().equals(key)).findFirst();
+            if (scene.isEmpty()) {
+                problems.add("scene " + key + " is not in hue-service's catalogue");
+            } else if (!Objects.equals(group, scene.get().group())) {
+                problems.add("scene " + key + " belongs to " + scene.get().group() + ", not " + group);
+            }
+        }
+        String warning = String.join("; ", problems);
+        if (!warning.isEmpty() && !warning.equals(lastSceneWarning)) {
+            LOGGER.warn("[ Check hue.group, hue.start-scene and hue.stop-scene: {} ]", warning);
+        }
+        lastSceneWarning = warning;
     }
 
     private void refreshSoon() {

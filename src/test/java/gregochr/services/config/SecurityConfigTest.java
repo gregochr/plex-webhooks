@@ -8,6 +8,7 @@ import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.controllers.PlaybackController;
 import gregochr.controllers.hue.HueSceneCatalog;
 import gregochr.controllers.hue.HueSceneCatalogController;
+import gregochr.services.events.EventQueue;
 import gregochr.services.events.PlaybackHistory;
 import gregochr.services.events.PlaybackService;
 import gregochr.services.events.PlexPayloadSanitizer;
@@ -72,7 +73,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "hue.application-key=SECRET-CANARY-1234"})
 @Import({SecurityConfig.class, ConfigService.class, ConfigurationViewService.class, ClientConfigService.class,
         ConfigSectionsService.class,
-        PlaybackService.class, PlaybackHistory.class, PlexPayloadSanitizer.class})
+        PlaybackService.class, EventQueue.class, PlaybackHistory.class, PlexPayloadSanitizer.class})
 public class SecurityConfigTest {
 
     @TestConfiguration
@@ -120,7 +121,7 @@ public class SecurityConfigTest {
     void lightsAnswer() {
         when(playbackLights.handle(PlexEvent.PLAY, new Playback(null, null, 1000L)))
                 .thenReturn(PlexOutcome.applied("start-scene"));
-        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
     }
 
     @MockitoBean

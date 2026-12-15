@@ -23,6 +23,7 @@ import static gregochr.support.TestClocks.FIXED;
 import static gregochr.support.TestClocks.INSTANT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -258,5 +259,40 @@ public class HueSceneCatalogTest {
         verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(INSTANT.plusMillis(60_000L)),
                 eq(Duration.ofMillis(60_000L)));
         verify(scheduler, org.mockito.Mockito.times(1)).schedule(any(Runnable.class), eq(INSTANT));
+    }
+
+    @DisplayName("A start or stop scene of another group, or not in the catalogue, is warned about once")
+    @Test
+    public void warnsOnScenesOutsideTheGroup() {
+        when(lightingSettings.getGroup()).thenReturn("rooms/lounge");
+        when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+        when(lightingSettings.getStopScene()).thenReturn("no_such_scene");
+
+        try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
+            refreshWith(CATALOGUE);
+            refreshWith(CATALOGUE);
+
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().get(0).contains("guest_room_relax belongs to zones/guest_room"));
+            assertTrue(log.warnings().get(0).contains("no_such_scene is not in hue-service's catalogue"));
+        }
+    }
+
+    @DisplayName("Scenes of the dimmed group raise no warning; a fixed mistake can be warned about again")
+    @Test
+    public void quietWhenScenesBelongToTheGroup() {
+        when(lightingSettings.getGroup()).thenReturn("rooms/lounge");
+
+        try (LogCapture log = new LogCapture(HueSceneCatalog.class)) {
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("lounge_film");
+            refreshWith(CATALOGUE);
+            when(lightingSettings.getStartScene()).thenReturn("guest_room_relax");
+            refreshWith(CATALOGUE);
+
+            assertEquals(2, log.warnings().size());
+        }
     }
 }

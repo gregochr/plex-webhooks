@@ -86,13 +86,13 @@ public class PlexCommandTest {
     public void testPlexStopMovieCommand() {
         PlexCommand plexStopCommand = new PlexCommand(PlexEvent.STOP, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown()))
+        when(playbackLights.stop(Playback.unknown(), null))
                 .thenReturn(PlexOutcome.applied("stop-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
 
         assertTrue(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
-        verify(playbackLights).handle(PlexEvent.STOP, Playback.unknown());
+        verify(playbackLights).stop(Playback.unknown(), null);
     }
 
     @DisplayName("Test Plex Stop TV Show Command")
@@ -102,8 +102,72 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.EPISODE)).thenReturn(false);
+        PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
+        when(playbackLights.stop(Playback.unknown(), ruleOff)).thenReturn(ruleOff);
 
         assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).stop(Playback.unknown(), ruleOff);
+    }
+
+    @DisplayName("A stop whose rule is off still ends the session, and only its recall is refused")
+    @Test
+    public void testStopWithRuleOffEndsTheSession() {
+        Playback film = new Playback("48213", 100L, 7_200_000);
+        PlexCommand stop = new PlexCommand(PlexEvent.STOP, "Heat", 1, PlexMediaType.MOVIE, film, false);
+        PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
+        when(configService.isHueIntegrationEnabled()).thenReturn(true);
+        when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(false);
+        when(playbackLights.stop(film, ruleOff)).thenReturn(ruleOff);
+
+        assertEquals(ruleOff, stop.run(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).stop(film, ruleOff);
+        verifyNoMoreInteractions(playbackLights);
+    }
+
+    @DisplayName("A stop of a playback that skips the lights still ends the session")
+    @Test
+    public void testStopWithSkipFlagEndsTheSession() {
+        Playback film = new Playback("48213", 100L, 7_200_000);
+        PlexCommand stop = new PlexCommand(PlexEvent.STOP, "Heat", 1, PlexMediaType.MOVIE, film, true);
+        PlexOutcome skipped = PlexOutcome.of(PlexOutcome.Kind.IGNORED_SKIP_FLAG);
+        when(configService.isHueIntegrationEnabled()).thenReturn(true);
+        when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
+        when(playbackLights.stop(film, skipped)).thenReturn(skipped);
+
+        assertEquals(skipped, stop.run(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).stop(film, skipped);
+    }
+
+    @DisplayName("A stop of an unknown media type still ends the session")
+    @Test
+    public void testStopWithUnknownTypeEndsTheSession() {
+        PlexCommand stop = new PlexCommand(PlexEvent.STOP, "Heat", 1, null);
+        PlexOutcome unknown = PlexOutcome.of(PlexOutcome.Kind.IGNORED_UNKNOWN_TYPE);
+        when(configService.isHueIntegrationEnabled()).thenReturn(true);
+        when(playbackLights.stop(Playback.unknown(), unknown)).thenReturn(unknown);
+
+        assertEquals(unknown, stop.run(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).stop(Playback.unknown(), unknown);
+    }
+
+    @DisplayName("A debug command recalls a scene outside the session, and a debug stop is not a session stop")
+    @Test
+    public void testRecallOnlyStaysOutsideTheSession() {
+        PlexCommand play = new PlexCommand(PlexEvent.PLAY, "Debug", 0, PlexMediaType.MOVIE, Playback.unknown(),
+                false, true);
+        PlexCommand stop = new PlexCommand(PlexEvent.STOP, "Debug", 0, PlexMediaType.MOVIE, Playback.unknown(),
+                false, true);
+        when(configService.isHueIntegrationEnabled()).thenReturn(true);
+        when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(true);
+        when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
+        when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.recallOnly(PlexEvent.STOP)).thenReturn(PlexOutcome.applied("stop-scene"));
+
+        assertEquals(PlexOutcome.applied("start-scene"), play.run(playbackLights, configService, plexCommandConfig));
+        assertEquals(PlexOutcome.applied("stop-scene"), stop.run(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).recallOnly(PlexEvent.PLAY);
+        verify(playbackLights).recallOnly(PlexEvent.STOP);
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("Test Plex Pause Movie Command")
@@ -188,8 +252,11 @@ public class PlexCommandTest {
         PlexCommand plexStopCommand = new PlexCommand(PlexEvent.STOP, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
+        PlexOutcome disabled = PlexOutcome.of(PlexOutcome.Kind.IGNORED_HUE_DISABLED);
+        when(playbackLights.stop(Playback.unknown(), disabled)).thenReturn(disabled);
 
         assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).stop(Playback.unknown(), disabled);
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -216,12 +283,12 @@ public class PlexCommandTest {
         verifyNoMoreInteractions(playbackLights);
     }
 
-    @DisplayName("toString describes the event, title, duration and media type")
+    @DisplayName("toString describes the event, duration and media type, and never the title")
     @Test
     public void testToString() {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        assertEquals("[ Event: media.play, Title: Good Will Hunting, Duration: 123, Type: movie ]",
+        assertEquals("[ Event: media.play, Duration: 123, Type: movie ]",
                 command.toString());
     }
 
@@ -230,7 +297,7 @@ public class PlexCommandTest {
     public void testToStringWithoutMediaType() {
         PlexCommand command = new PlexCommand("media.rate", null);
 
-        assertEquals("[ Event: media.rate, Title: , Duration: 0, Type: unknown ]", command.toString());
+        assertEquals("[ Event: media.rate, Duration: 0, Type: unknown ]", command.toString());
     }
 
     @DisplayName("An unrecognised event has no Plex event, an empty title and zero duration")
@@ -332,7 +399,7 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.STOP, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
-        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown()))
+        when(playbackLights.stop(Playback.unknown(), null))
                 .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
         assertEquals(PlexOutcome.of(PlexOutcome.Kind.FAILED),

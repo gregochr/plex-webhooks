@@ -12,6 +12,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 
+import java.time.Duration;
+import java.util.Optional;
+
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,7 +49,12 @@ abstract class PostgresSpringTestBase {
     PlaybackEvent play() throws Exception {
         when(playbackLights.handle(PlexEvent.PLAY, new Playback(null, null, 100)))
                 .thenReturn(PlexOutcome.applied("start-scene"));
+        long before = playbackService.recent(1).stream().mapToLong(PlaybackEvent::id).max().orElse(0);
         mockMvc.perform(multipart("/plex").param("payload", PLAY)).andExpect(status().isOk());
-        return playbackService.recent(1).get(0);
+        // The webhook answers at once; the event is recorded when the playback queue has run it.
+        return await().atMost(Duration.ofSeconds(10))
+                .until(() -> playbackService.recent(1).stream().filter(event -> event.id() > before).findFirst(),
+                        Optional::isPresent)
+                .orElseThrow();
     }
 }

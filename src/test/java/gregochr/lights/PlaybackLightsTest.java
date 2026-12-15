@@ -93,15 +93,20 @@ public class PlaybackLightsTest {
         verify(hue).snapshot(GROUP);
     }
 
-    @DisplayName("A play whose state cannot be read still tries the snapshot")
+    @DisplayName("A play whose state cannot be read takes no snapshot (the room may already be dim) and says so")
     @Test
     public void stateUnreadable() {
         when(hue.activeScene(GROUP)).thenReturn(Optional.empty());
 
-        lights.handle(PlexEvent.PLAY, FILM);
+        try (LogCapture log = new LogCapture(PlaybackLights.class)) {
+            lights.handle(PlexEvent.PLAY, FILM);
 
-        verify(hue).snapshot(GROUP);
+            assertTrue(log.warnings().get(0).contains("could not be read"));
+        }
+
+        verify(hue).activeScene(GROUP);
         verify(hue).recallScene(START, FADE_MS);
+        expectNothingElse();
     }
 
     @DisplayName("A repeated play of the same item in a session snapshots once and recalls the start scene again")
@@ -435,5 +440,112 @@ public class PlaybackLightsTest {
         when(hue.recallScene("lounge_dim", FADE_MS)).thenReturn(OK);
 
         assertEquals(PlexOutcome.applied("lounge_dim"), reloaded.handle(PlexEvent.PAUSE, FILM));
+    }
+
+    @DisplayName("A stop whose rule is off still ends the session, so the rewatch is snapshotted and dimmed")
+    @Test
+    public void gatedStopStillEndsTheSession() {
+        PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+
+        assertEquals(ruleOff, lights.stop(FILM, ruleOff));
+        verify(hue, Mockito.never()).recallScene(STOP, FADE_MS);
+        // The fade has not ended: only the stop's bookkeeping can make this play start a session afresh.
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+    }
+
+    @DisplayName("A gated stop of an item that was not restored recalls nothing but clears the session")
+    @Test
+    public void gatedStopOfAnUnrestoredItem() {
+        PlexOutcome skipped = PlexOutcome.of(PlexOutcome.Kind.IGNORED_SKIP_FLAG);
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        assertEquals(skipped, lights.stop(FILM, skipped));
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+        verify(hue, Mockito.never()).recallScene(STOP, FADE_MS);
+    }
+
+    @DisplayName("A stop that reaches the lights recalls the stop scene through stop() too")
+    @Test
+    public void ungatedStopRecalls() {
+        lights.handle(PlexEvent.PLAY, FILM);
+
+        assertEquals(PlexOutcome.applied(STOP), lights.stop(FILM, null));
+    }
+
+    @DisplayName("A lost stop: the film is played again once its fade has ended, and starts a new session")
+    @Test
+    public void lostStopThenReplayNextDay() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofHours(24));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+        verify(hue, Mockito.times(2)).recallScene(START, FADE_MS);
+        // The new session can be restored again.
+        assertEquals(PlexOutcome.restored(), lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS));
+        verify(hue, Mockito.times(2)).restore(GROUP, CREDITS_MS, LENGTH_MS);
+    }
+
+    @DisplayName("A play one millisecond before the fade ends is still the film ending: nothing happens")
+    @Test
+    public void playBeforeTheFadeEnds() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS - 1));
+
+        assertEquals(PlexOutcome.Kind.IGNORED_NO_CHANGE, lights.handle(PlexEvent.PLAY, FILM).kind());
+    }
+
+    @DisplayName("A play exactly when the fade ends starts a new session")
+    @Test
+    public void playWhenTheFadeEnds() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+        clock.advance(Duration.ofMillis(LENGTH_MS - CREDITS_MS));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, FILM));
+    }
+
+    @DisplayName("A film with no ratingKey whose stop was lost also plays afresh once the fade has ended")
+    @Test
+    public void blankKeyReplay() {
+        Playback blank = new Playback(null, CREDITS_MS, LENGTH_MS);
+        lights.handle(PlexEvent.PLAY, blank);
+        lights.handle(PlexEvent.SCROBBLE, blank);
+        clock.advance(Duration.ofHours(24));
+
+        assertEquals(PlexOutcome.applied(START), lights.handle(PlexEvent.PLAY, blank));
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+    }
+
+    @DisplayName("A debug event recalls its scene and leaves the session alone")
+    @Test
+    public void recallOnlyStaysOutsideTheSession() {
+        lights.handle(PlexEvent.PLAY, FILM);
+        lights.handle(PlexEvent.SCROBBLE, FILM_CREDITS);
+
+        assertEquals(PlexOutcome.applied(START), lights.recallOnly(PlexEvent.PLAY));
+        assertEquals(PlexOutcome.applied(START), lights.recallOnly(PlexEvent.RESUME));
+        assertEquals(PlexOutcome.applied(STOP), lights.recallOnly(PlexEvent.PAUSE));
+        assertEquals(PlexOutcome.applied(STOP), lights.recallOnly(PlexEvent.STOP));
+        assertEquals(PlexOutcome.applied(STOP), lights.recallOnly(PlexEvent.SCROBBLE));
+
+        verify(hue, Mockito.times(1)).snapshot(GROUP);
+        verify(hue, Mockito.times(1)).restore(GROUP, CREDITS_MS, LENGTH_MS);
+    }
+
+    @DisplayName("A debug recall fails as FAILED when the scene cannot be recalled")
+    @Test
+    public void recallOnlyFailure() {
+        when(hue.recallScene(START, FADE_MS)).thenReturn(HueResult.unreachable());
+
+        assertEquals(PlexOutcome.Kind.FAILED, lights.recallOnly(PlexEvent.PLAY).kind());
     }
 }

@@ -2,6 +2,7 @@ package gregochr.homecontrol;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -39,14 +40,37 @@ public class HomeControlHue {
     /** The wait plus a margin, so a held request is answered before the read times out. */
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(WAIT_SECONDS + 5);
 
+    /** The pause before the one retry of a {@code stale} command, which the service refused as outdated. */
+    private static final long STALE_RETRY_MS = 250;
+    /** The pause before the retry of a {@code queue-full} answer when it names none, and the longest honoured. */
+    private static final long QUEUE_FULL_DEFAULT_MS = 1_000;
+    private static final long RETRY_AFTER_MAX_MS = 5_000;
+
+    /** How the client waits before a retry; tests replace it so they never sleep. */
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
+
+    /** What one attempt answered, with the pause the service asked for before a retry. */
+    private record Attempt(HueResult result, long retryAfterMs) {
+    }
+
     private final RestClient client;
     private final String baseUrl;
+    private final Sleeper sleeper;
 
+    @Autowired
     public HomeControlHue(@Value("${hue.service-url:http://127.0.0.1:8782}") String baseUrl) {
+        this(baseUrl, READ_TIMEOUT, Thread::sleep);
+    }
+
+    HomeControlHue(String baseUrl, Duration readTimeout, Sleeper sleeper) {
+        this.sleeper = sleeper;
         this.baseUrl = baseUrl;
         HttpClient httpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(READ_TIMEOUT);
+        factory.setReadTimeout(readTimeout);
         this.client = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
@@ -67,7 +91,7 @@ public class HomeControlHue {
      * @return the result
      */
     public HueResult recallScene(String sceneKey, int transitionMs) {
-        return post("/v1/scenes/" + sceneKey + "/recall", Map.of("transitionMs", transitionMs));
+        return post("/v1/scenes/" + sceneKey + "/recall", Map.of("transitionMs", transitionMs), true);
     }
 
     /**
@@ -77,7 +101,7 @@ public class HomeControlHue {
      * @return the result
      */
     public HueResult snapshot(String group) {
-        return post("/v1/" + group + "/snapshot", null);
+        return post("/v1/" + group + "/snapshot", null, false);
     }
 
     /**
@@ -92,7 +116,7 @@ public class HomeControlHue {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("positionMs", positionMs);
         body.put("durationMs", durationMs);
-        return post("/v1/" + group + "/snapshot/restore", body);
+        return post("/v1/" + group + "/snapshot/restore", body, true);
     }
 
     /** The service's catalogue, or empty when it cannot be read. */
@@ -130,7 +154,34 @@ public class HomeControlHue {
                 .filter(node -> !node.isMissingNode());
     }
 
-    private HueResult post(String path, Map<String, Object> body) {
+    /** One attempt, and for a recall or a restore one retry when the service says to try again. */
+    private HueResult post(String path, Map<String, Object> body, boolean retryable) {
+        Attempt attempt = attempt(path, body);
+        if (!retryable || !retryWorthwhile(attempt.result())) {
+            return attempt.result();
+        }
+        long pause = attempt.result().status() == 429
+                ? Math.clamp(attempt.retryAfterMs() >= 0 ? attempt.retryAfterMs() : QUEUE_FULL_DEFAULT_MS, 0,
+                        RETRY_AFTER_MAX_MS)
+                : STALE_RETRY_MS;
+        LOGGER.info("[ hue-service answered {} {} for POST {}, retrying once in {} ms ]", attempt.result().status(),
+                attempt.result().problem(), path, pause);
+        try {
+            sleeper.sleep(pause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return attempt.result();
+        }
+        return attempt(path, body).result();
+    }
+
+    /** A 409 {@code stale} (the command was overtaken) or a 429 {@code queue-full} (try again shortly). */
+    private static boolean retryWorthwhile(HueResult result) {
+        return !result.ok() && (result.status() == 409 && "stale".equals(result.problem())
+                || result.status() == 429 && "queue-full".equals(result.problem()));
+    }
+
+    private Attempt attempt(String path, Map<String, Object> body) {
         try {
             RestClient.RequestBodySpec spec = client.post().uri(path).header("Prefer", "wait=" + WAIT_SECONDS);
             if (body != null) {
@@ -139,13 +190,27 @@ public class HomeControlHue {
             return spec.exchange((request, response) -> {
                 int status = response.getStatusCode().value();
                 if (response.getStatusCode().is2xxSuccessful()) {
-                    return HueResult.success(status);
+                    return new Attempt(HueResult.success(status), -1);
                 }
-                return problem(status, new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8));
+                HueResult problem = problem(status,
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8));
+                return new Attempt(problem, retryAfterMs(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)));
             });
         } catch (RestClientException e) {
             LOGGER.warn("[ hue-service unreachable for POST {}: {} ]", path, e.getMessage());
-            return HueResult.unreachable();
+            return new Attempt(HueResult.unreachable(), -1);
+        }
+    }
+
+    /** The {@code Retry-After} header in milliseconds; -1 when absent or not a number of seconds. */
+    private static long retryAfterMs(String header) {
+        if (header == null) {
+            return -1;
+        }
+        try {
+            return Math.multiplyExact(Long.parseLong(header.trim()), 1000L);
+        } catch (NumberFormatException | ArithmeticException e) {
+            return -1;
         }
     }
 

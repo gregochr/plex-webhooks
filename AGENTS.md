@@ -54,9 +54,19 @@ Focus on:
 
 ### Deliberate decisions: do NOT report these as bugs without new evidence
 
-- **Playback events are handled one at a time (`PlaybackLights`).** Each event waits for the previous one's hue-service
-  calls (up to the service's 10 s `Prefer: wait`), so two webhooks can never reorder the session or the lights; the Plex
-  webhook is fire-and-forget, so a slow answer is harmless. A lighting failure is an outcome, never an exception.
+- **Playback events run on one FIFO queue (`EventQueue`, 64 deep), not on the webhook's thread.** `POST /plex` answers
+  at once; a single worker applies the events in arrival order, so a pause and a resume can never reach hue-service the
+  wrong way round (`synchronized` alone gives no order). When the queue is full the event is recorded as `FAILED` with a
+  warning that carries no personal data. `PlaybackLights` keeps its lock only for thread-safety. A lighting failure is
+  an outcome, never an exception.
+- **The session lives in memory.** A restart of CineLight during the credits loses the restored marker (the fade
+  itself keeps running in hue-service); a later pause or stop of that film recalls a scene as it would mid-film. A
+  `media.stop` ends the session even when its rule is off or the playback skips the lights, and a `media.play` of an
+  item whose restore has finished fading starts a new session, so a lost stop cannot make a rewatch undimmed.
+- **Nothing personal is logged.** `POST /plex` logs the event, media type and ratingKey; never the payload, titles,
+  account, player or addresses, at any level.
+- **The Debug endpoint only recalls scenes.** Its synthetic events have no item, so they stay outside the playback
+  session.
 - **hue-service is the only path to the bridge.** CineLight keeps no bridge address, id or key; the Hue TLS decisions
   are home-control's.
 - **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `LightingSettings`,

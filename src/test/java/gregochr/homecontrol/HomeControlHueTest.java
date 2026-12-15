@@ -7,11 +7,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +35,13 @@ public class HomeControlHueTest {
     private HttpServer server;
     private volatile Answer answer = new Answer(200, "application/json", "{}");
     private final List<String> seen = new CopyOnWriteArrayList<>();
+    /** Answers to give before falling back to {@link #answer}, one per request. */
+    private final ConcurrentLinkedQueue<Answer> script = new ConcurrentLinkedQueue<>();
+    private volatile String retryAfter;
+    /** The pauses the client asked for before a retry; the tests never really sleep. */
+    private final List<Long> pauses = new CopyOnWriteArrayList<>();
+    /** A socket that accepts connections in the kernel but never answers: a hung service. */
+    private ServerSocket hung;
 
     @BeforeEach
     public void startServer() throws IOException {
@@ -40,9 +50,13 @@ public class HomeControlHueTest {
             seen.add(exchange.getRequestMethod() + " " + exchange.getRequestURI() + " client="
                     + exchange.getRequestHeaders().getFirst("X-Client-Id") + " prefer="
                     + exchange.getRequestHeaders().getFirst("Prefer"));
-            byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", answer.contentType());
-            exchange.sendResponseHeaders(answer.status(), body.length == 0 ? -1 : body.length);
+            Answer now = script.isEmpty() ? answer : script.poll();
+            byte[] body = now.body().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", now.contentType());
+            if (retryAfter != null) {
+                exchange.getResponseHeaders().add("Retry-After", retryAfter);
+            }
+            exchange.sendResponseHeaders(now.status(), body.length == 0 ? -1 : body.length);
             if (body.length > 0) {
                 exchange.getResponseBody().write(body);
             }
@@ -52,8 +66,29 @@ public class HomeControlHueTest {
     }
 
     @AfterEach
-    public void stopServer() {
+    public void stopServer() throws IOException {
         server.stop(0);
+        if (hung != null) {
+            hung.close();
+        }
+    }
+
+    /** A client with a short read timeout and a sleeper that only records the pause. */
+    private HomeControlHue fastClient(String url) {
+        return new HomeControlHue(url, Duration.ofMillis(300), pauses::add);
+    }
+
+    private void scripted(Answer... answers) {
+        script.addAll(List.of(answers));
+    }
+
+    private static Answer problem(int status, String slug) {
+        return new Answer(status, "application/problem+json", "{\"type\":\"urn:home-control:problem:" + slug + "\"}");
+    }
+
+    private String hungUrl() throws IOException {
+        hung = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        return "http://127.0.0.1:" + hung.getLocalPort();
     }
 
     private HomeControlHue client() {
@@ -117,18 +152,138 @@ public class HomeControlHueTest {
         assertEquals(HueResult.failure(500, null, null), client().recallScene("lounge_film", 10_000));
     }
 
-    @DisplayName("A service that cannot be reached is reported, not thrown")
+    @DisplayName("A service that never answers is unreachable once the read times out, for commands and reads alike")
     @Test
-    public void unreachableService() {
-        int port = server.getAddress().getPort();
-        server.stop(0);
-
-        HomeControlHue client = new HomeControlHue("http://127.0.0.1:" + port);
+    public void unreachableService() throws IOException {
+        HomeControlHue client = fastClient(hungUrl());
+        long started = System.nanoTime();
 
         assertEquals(HueResult.unreachable(), client.recallScene("lounge_film", 10_000));
         assertEquals(Optional.empty(), client.catalogue());
         assertEquals(Optional.empty(), client.activeScene("rooms/lounge"));
         assertEquals(Optional.empty(), client.bridgeStatus());
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - started).compareTo(Duration.ofSeconds(30)) < 0);
+        assertEquals(List.of(), pauses);
+    }
+
+    @DisplayName("A hung command gives up at the read timeout, with no retry, and a hung snapshot too")
+    @Test
+    public void hungServiceTimesOutWithinTheReadTimeout() throws IOException {
+        HomeControlHue client = fastClient(hungUrl());
+        long started = System.nanoTime();
+
+        assertEquals(HueResult.unreachable(), client.snapshot("rooms/lounge"));
+        assertEquals(HueResult.unreachable(), client.restore("rooms/lounge", 1, 2));
+
+        // Two timeouts of 300 ms each; the bound is generous so a slow machine cannot fail it.
+        assertTrue(Duration.ofNanos(System.nanoTime() - started).compareTo(Duration.ofSeconds(10)) < 0);
+        assertEquals(List.of(), pauses);
+    }
+
+    @DisplayName("A recall answered 409 stale is retried once after a short pause, and the retry's answer is used")
+    @Test
+    public void staleIsRetriedOnce() {
+        scripted(problem(409, "stale"), new Answer(200, "application/json", "{}"));
+
+        HueResult result = fastClient(url()).recallScene("lounge_film", 10_000);
+
+        assertEquals(HueResult.success(200), result);
+        assertEquals(2, seen.size());
+        assertEquals(List.of(250L), pauses);
+    }
+
+    @DisplayName("A second 409 stale is not retried again")
+    @Test
+    public void staleTwiceGivesUp() {
+        scripted(problem(409, "stale"), problem(409, "stale"), new Answer(200, "application/json", "{}"));
+
+        HueResult result = fastClient(url()).recallScene("lounge_film", 10_000);
+
+        assertEquals(HueResult.failure(409, "stale", null), result);
+        assertEquals(2, seen.size());
+        assertEquals(List.of(250L), pauses);
+    }
+
+    @DisplayName("A restore is retried too, and a 429 queue-full waits for the Retry-After seconds")
+    @Test
+    public void queueFullHonoursRetryAfter() {
+        retryAfter = "2";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+
+        HueResult result = fastClient(url()).restore("rooms/lounge", 1, 2);
+
+        assertEquals(HueResult.success(200), result);
+        assertEquals(List.of(2000L), pauses);
+    }
+
+    @DisplayName("A Retry-After beyond five seconds is cut to five, and one that is missing, negative or not a number "
+            + "waits one second")
+    @Test
+    public void retryAfterIsBounded() {
+        retryAfter = "99";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        retryAfter = null;
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        retryAfter = "-3";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        retryAfter = "soon";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        retryAfter = "99999999999999999999";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        retryAfter = "9223372036854775807";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        assertEquals(List.of(5000L, 1000L, 1000L, 1000L, 1000L, 1000L), pauses);
+    }
+
+    @DisplayName("A snapshot is never retried, and neither is a conflict or another 429")
+    @Test
+    public void onlyRecallAndRestoreRetryOnlyStaleAndQueueFull() {
+        scripted(problem(409, "stale"));
+        assertEquals(HueResult.failure(409, "stale", null), fastClient(url()).snapshot("rooms/lounge"));
+
+        scripted(problem(409, "conflict"));
+        assertEquals(HueResult.failure(409, "conflict", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(problem(429, "rate-limited"));
+        assertEquals(HueResult.failure(429, "rate-limited", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(problem(503, "stale"));
+        assertEquals(HueResult.failure(503, "stale", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        assertEquals(4, seen.size());
+        assertEquals(List.of(), pauses);
+    }
+
+    @DisplayName("An interrupted pause gives up on the retry, keeps the first answer and keeps the interrupt")
+    @Test
+    public void interruptedRetry() {
+        scripted(problem(409, "stale"), new Answer(200, "application/json", "{}"));
+        HomeControlHue client = new HomeControlHue(url(), Duration.ofSeconds(5), millis -> {
+            throw new InterruptedException("stop");
+        });
+
+        HueResult result = client.recallScene("lounge_film", 10_000);
+
+        assertTrue(Thread.interrupted());
+        assertEquals(HueResult.failure(409, "stale", null), result);
+        assertEquals(1, seen.size());
+    }
+
+    private String url() {
+        return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
     @DisplayName("A read that answers an error or a body that is not JSON is an empty read")

@@ -5,7 +5,6 @@ import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.commands.PlexOutcome;
-import gregochr.lights.Playback;
 import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.events.NowPlaying;
@@ -65,21 +64,21 @@ public class DebugControllerTest {
     @DisplayName("Play triggers the start scene and reports success, the outcome and the event id")
     @Test
     public void testPlayCommand() {
-        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
 
         Map<String, Object> result = debugController.triggerCommand("play", "movie", null);
 
         assertEquals(Map.of("command", "play", "type", "movie", "success", true, "outcome", "SCENE_APPLIED",
                 "id", 1_710_504_000_000_000L), result);
-        verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
+        verify(playbackLights).recallOnly(PlexEvent.PLAY);
     }
 
     @DisplayName("Stop and pause trigger the stop scene")
     @Test
     public void testStopAndPauseCommands() {
-        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown())).thenReturn(PlexOutcome.applied("stop-scene"));
-        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown())).thenReturn(PlexOutcome.applied("stop-scene"));
-        when(playbackLights.handle(PlexEvent.SCROBBLE, Playback.unknown())).thenReturn(PlexOutcome.restored());
+        when(playbackLights.recallOnly(PlexEvent.STOP)).thenReturn(PlexOutcome.applied("stop-scene"));
+        when(playbackLights.recallOnly(PlexEvent.PAUSE)).thenReturn(PlexOutcome.applied("stop-scene"));
+        when(playbackLights.recallOnly(PlexEvent.SCROBBLE)).thenReturn(PlexOutcome.restored());
 
         assertTrue((Boolean) debugController.triggerCommand("stop", "movie", null).get("success"));
         assertTrue((Boolean) debugController.triggerCommand("pause", "movie", null).get("success"));
@@ -89,17 +88,17 @@ public class DebugControllerTest {
     @DisplayName("Resume triggers the start scene")
     @Test
     public void testResumeCommand() {
-        when(playbackLights.handle(PlexEvent.RESUME, Playback.unknown()))
+        when(playbackLights.recallOnly(PlexEvent.RESUME))
                 .thenReturn(PlexOutcome.applied("start-scene"));
 
         assertTrue((Boolean) debugController.triggerCommand("resume", "movie", null).get("success"));
-        verify(playbackLights).handle(PlexEvent.RESUME, Playback.unknown());
+        verify(playbackLights).recallOnly(PlexEvent.RESUME);
     }
 
     @DisplayName("The debug event is broadcast as a debug-sourced event with a synthetic payload of Plex's shape")
     @Test
     public void testEventIsBroadcastAsDebug() {
-        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
 
         debugController.triggerCommand("play", "movie", null);
 
@@ -155,8 +154,8 @@ public class DebugControllerTest {
         assertEquals("unknown", result.get("command"));
         assertFalse((Boolean) result.get("success"));
         assertEquals("IGNORED_UNSUPPORTED", result.get("outcome"));
-        verify(playbackLights, never()).handle(PlexEvent.PLAY, Playback.unknown());
-        verify(playbackLights, never()).handle(PlexEvent.STOP, Playback.unknown());
+        verify(playbackLights, never()).recallOnly(PlexEvent.PLAY);
+        verify(playbackLights, never()).recallOnly(PlexEvent.STOP);
     }
 
     @DisplayName("A rule that is off gives success false and IGNORED_RULE_OFF")
@@ -188,13 +187,13 @@ public class DebugControllerTest {
 
         assertFalse((Boolean) result.get("success"));
         assertEquals("IGNORED_HUE_DISABLED", result.get("outcome"));
-        verify(playbackLights, never()).handle(PlexEvent.PLAY, Playback.unknown());
+        verify(playbackLights, never()).recallOnly(PlexEvent.PLAY);
     }
 
     @DisplayName("A debug event goes through the real pipeline: it is stored and updates now-playing")
     @Test
     public void testDebugEventIsRecorded() {
-        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
 
         debugController.triggerCommand("play", "movie", null);
 

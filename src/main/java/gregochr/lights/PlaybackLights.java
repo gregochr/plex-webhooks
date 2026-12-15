@@ -9,6 +9,7 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.util.Optional;
 
 /**
  * What the lights do for each playback event (docs/STEP-9.md section 4 in home-control), through hue-service.
@@ -27,13 +28,21 @@ import java.time.Clock;
  *     scene.</li>
  * <li>{@code media.stop}: recall the stop scene, and end the session.</li>
  * </ul>
- * After the restore, {@code media.resume}, a repeated {@code media.play}, a repeated {@code media.scrobble} and
+ * After the restore, {@code media.resume}, a {@code media.play} during the fade, a repeated {@code media.scrobble} and
  * {@code media.stop} of the same item do nothing: the film is ending, so the room is not dimmed again and the fade
  * is not cut. Only {@code media.pause} still recalls the stop scene.
  *
- * <p>Events are handled one at a time: each waits for the previous one's calls, so two webhooks can never reorder the
- * session or the lights. The calls run on the webhook's thread, as the Plex path always has; every failure is an
- * outcome, never an exception.
+ * <p>A {@code media.play} of an item whose restore has finished fading starts a new session, so a rewatch is dimmed
+ * even when the earlier {@code media.stop} never arrived (CineFilm sends fire-and-forget). A {@code media.stop} ends
+ * the session even when its rule is off or the playback skips the lights; only its recall is gated.
+ *
+ * <p>The session lives in memory: a restart of CineLight during the credits loses the restored marker, so a later
+ * pause, resume or stop of that item recalls a scene as it would mid-film. The fade itself keeps running in
+ * hue-service.
+ *
+ * <p>This class is thread-safe, and every public method takes one lock, but the lock does not order events:
+ * {@code PlaybackService} hands events to a single-thread FIFO queue, which does. Every failure is an outcome, never
+ * an exception.
  */
 @Component
 public class PlaybackLights {
@@ -74,13 +83,46 @@ public class PlaybackLights {
                 case RESUME -> restoredKey(key) ? unchanged() : recall(settings.getStartScene());
                 case PAUSE -> recall(settings.getStopScene());
                 case SCROBBLE -> restoredKey(key) ? unchanged() : creditsRestore(key, playback);
-                case STOP -> stop(key);
+                case STOP -> stop(key, null);
             };
+        }
+    }
+
+    /**
+     * Ends the session of a {@code media.stop} and, unless a gate refused it, recalls the stop scene. The session
+     * always ends, so a stop whose rule is off still lets the next playback of the item be dimmed.
+     *
+     * @param playback what the event says about its playback
+     * @param gated    why the recall must not happen (the outcome to report), or null when it may
+     * @return {@code gated} when given; otherwise what the stop did
+     */
+    public PlexOutcome stop(Playback playback, PlexOutcome gated) {
+        synchronized (lock) {
+            return stop(playback.key(), gated);
+        }
+    }
+
+    /**
+     * Recalls the scene an event stands for without touching the session: the Debug endpoint's synthetic events
+     * carry no item, so they must not start, restore or end a real playback's session.
+     *
+     * @param event the event
+     * @return what happened
+     */
+    public PlexOutcome recallOnly(PlexEvent event) {
+        synchronized (lock) {
+            boolean dim = event == PlexEvent.PLAY || event == PlexEvent.RESUME;
+            return recall(dim ? settings.getStartScene() : settings.getStopScene());
         }
     }
 
     private PlexOutcome play(String key) {
         if (differs(playedKey, key) || differs(restoredKey, key)) {
+            playedKey = null;
+            restoredKey = null;
+        }
+        if (restoredKey(key) && clock.millis() >= restoreEndsAtMillis) {
+            // The film's fade has finished and the item plays again: a rewatch whose stop was lost or gated.
             playedKey = null;
             restoredKey = null;
         }
@@ -100,7 +142,13 @@ public class PlaybackLights {
             LOGGER.info("[ Not snapshotting {}: CineLight's own restore is still fading ]", group);
             return;
         }
-        if (hue.activeScene(group).filter(settings.getStartScene()::equals).isPresent()) {
+        Optional<String> active = hue.activeScene(group);
+        if (active.isEmpty()) {
+            // A snapshot of a room that may already be at the start scene would restore it dim.
+            LOGGER.warn("[ Not snapshotting {}: its state could not be read, dimming without a snapshot ]", group);
+            return;
+        }
+        if (settings.getStartScene().equals(active.get())) {
             LOGGER.info("[ Not snapshotting {}: the start scene is already active ]", group);
             return;
         }
@@ -140,10 +188,13 @@ public class PlaybackLights {
         return outcome;
     }
 
-    private PlexOutcome stop(String key) {
+    private PlexOutcome stop(String key, PlexOutcome gated) {
         boolean restored = restoredKey(key);
         playedKey = null;
         restoredKey = null;
+        if (gated != null) {
+            return gated;
+        }
         return restored ? unchanged() : recall(settings.getStopScene());
     }
 

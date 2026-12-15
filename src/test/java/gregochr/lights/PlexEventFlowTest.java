@@ -116,7 +116,50 @@ public class PlexEventFlowTest {
     public void skipFlag() throws Exception {
         post("media-play-movie-skip.json");
         post("media-scrobble-movie-skip.json");
+        post("media-stop-movie-skip.json");
 
         verifyNoInteractions(hue);
+    }
+
+    @DisplayName("With the stop rule off a film still ends: the next play of it is snapshotted and dimmed afresh")
+    @Test
+    public void stopRuleOffThenRewatch() throws Exception {
+        Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
+        configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, false, true, true));
+        MutableClock clock = new MutableClock();
+        PlaybackLights lights = new PlaybackLights(hue, new LightingSettings(GROUP, START, STOP), clock);
+        PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), clock, Optional.empty());
+        mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
+
+        post("media-play-movie.json");
+        post("media-scrobble-movie.json");
+        post("media-stop-movie.json");
+        clock.advance(java.time.Duration.ofMillis(LENGTH_MS - CREDITS_MS));
+        post("media-play-movie.json");
+
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+        verify(hue, Mockito.times(2)).recallScene(START, FADE_MS);
+        verify(hue, Mockito.never()).recallScene(STOP, FADE_MS);
+    }
+
+    @DisplayName("A stop that never arrived: the same film played the next day is dimmed afresh")
+    @Test
+    public void lostStopThenReplayNextDay() throws Exception {
+        MutableClock clock = new MutableClock();
+        PlaybackLights lights = new PlaybackLights(hue, new LightingSettings(GROUP, START, STOP), clock);
+        Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
+        configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
+        PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), clock, Optional.empty());
+        mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
+
+        post("media-play-movie.json");
+        post("media-scrobble-movie.json");
+        clock.advance(java.time.Duration.ofHours(24));
+        post("media-play-movie.json");
+
+        verify(hue, Mockito.times(2)).snapshot(GROUP);
+        verify(hue, Mockito.times(2)).recallScene(START, FADE_MS);
     }
 }

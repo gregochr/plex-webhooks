@@ -33,7 +33,9 @@ jobs:
 
       # surefire.excludedGroups is emptied so the real-api group is not filtered out again.
       - name: Run real-API tests
-        run: ./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -Dfrontend.skip=true --batch-mode --no-transfer-progress
+        run: >-
+          ./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -Dfrontend.skip=true
+          --batch-mode --no-transfer-progress
 
       # A mis-set group or exclusion makes Maven run zero tests and exit 0. Passing having run
       # nothing is the failure this step exists to catch.
@@ -46,7 +48,8 @@ jobs:
             echo "::error::No surefire reports found: the real-api tests did not run."
             exit 1
           fi
-          TOTAL=$(cat "${reports[@]}" | grep -oE '<testsuite [^>]*' | grep -oE ' tests="[0-9]+"' | grep -oE '[0-9]+' | paste -sd+ - | bc)
+          TOTAL=$(cat "${reports[@]}" | grep -oE '<testsuite [^>]*' | grep -oE ' tests="[0-9]+"' \
+            | grep -oE '[0-9]+' | paste -sd+ - | bc)
           echo "real-api tests run: ${TOTAL:-0}"
           echo "### Real API smoke: ${TOTAL:-0} tests run" >> "$GITHUB_STEP_SUMMARY"
           if [ "${TOTAL:-0}" -le 0 ]; then

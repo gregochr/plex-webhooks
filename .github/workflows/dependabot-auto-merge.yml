@@ -51,8 +51,10 @@ jobs:
         run: |
           set -euo pipefail
           LABEL=automerge-ok
-          if [ "$UPDATE_TYPE" = "version-update:semver-minor" ] || [ "$UPDATE_TYPE" = "version-update:semver-patch" ]; then
-            gh label create "$LABEL" --color 0e8a16 --description "Dependabot minor/patch update eligible for auto-merge" 2>/dev/null || true
+          if [ "$UPDATE_TYPE" = "version-update:semver-minor" ] \
+              || [ "$UPDATE_TYPE" = "version-update:semver-patch" ]; then
+            gh label create "$LABEL" --color 0e8a16 \
+              --description "Dependabot minor/patch update eligible for auto-merge" 2>/dev/null || true
             gh pr edit "$PR_NUMBER" --add-label "$LABEL"
             echo "Update type $UPDATE_TYPE: labelled $LABEL."
           else
@@ -92,7 +94,12 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          skip() { echo "::notice title=Not merging::$1"; echo "### Not merging" >> "$GITHUB_STEP_SUMMARY"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          skip() {
+            echo "::notice title=Not merging::$1"
+            echo "### Not merging" >> "$GITHUB_STEP_SUMMARY"
+            echo "$1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
 
           # Find the PR: the run's own list first, then by head branch.
           PR="$RUN_PR_NUMBER"
@@ -103,10 +110,14 @@ jobs:
 
           STATE=$(gh pr view "$PR" --json state,headRefOid,baseRefName,labels,author)
           [ "$(jq -r .state <<<"$STATE")" = "OPEN" ] || skip "PR #$PR is not open."
-          [ "$(jq -r .author.login <<<"$STATE")" = "app/dependabot" ] || [ "$(jq -r .author.login <<<"$STATE")" = "dependabot[bot]" ] || skip "PR #$PR was not opened by Dependabot."
+          [ "$(jq -r .author.login <<<"$STATE")" = "app/dependabot" ] \
+            || [ "$(jq -r .author.login <<<"$STATE")" = "dependabot[bot]" ] \
+            || skip "PR #$PR was not opened by Dependabot."
           [ "$(jq -r .baseRefName <<<"$STATE")" = "$DEFAULT_BRANCH" ] || skip "PR #$PR does not target $DEFAULT_BRANCH."
-          [ "$(jq -r .headRefOid <<<"$STATE")" = "$HEAD_SHA" ] || skip "PR #$PR head moved since this CI run; a newer run will decide."
-          jq -e '.labels[] | select(.name == "automerge-ok")' <<<"$STATE" >/dev/null || skip "PR #$PR does not carry automerge-ok (major update, or not labelled yet)."
+          [ "$(jq -r .headRefOid <<<"$STATE")" = "$HEAD_SHA" ] \
+            || skip "PR #$PR head moved since this CI run; a newer run will decide."
+          jq -e '.labels[] | select(.name == "automerge-ok")' <<<"$STATE" >/dev/null \
+            || skip "PR #$PR does not carry automerge-ok (major update, or not labelled yet)."
 
           # Every check-run on the head must be complete; wait briefly for stragglers (the label job).
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -120,17 +131,21 @@ jobs:
           if awk -F'\t' '$2 != "completed" { found = 1 } END { exit !found }' <<<"$RUNS"; then
             skip "Some check-runs on $HEAD_SHA never completed."
           fi
-          if awk -F'\t' '$3 == "failure" || $3 == "cancelled" || $3 == "timed_out" || $3 == "action_required" { found = 1 } END { exit !found }' <<<"$RUNS"; then
+          if awk -F'\t' '$3 == "failure" || $3 == "cancelled" || $3 == "timed_out" \
+              || $3 == "action_required" { found = 1 } END { exit !found }' <<<"$RUNS"; then
             skip "A check-run on $HEAD_SHA failed, was cancelled, timed out or needs action."
           fi
-          if ! awk -F'\t' '$1 == "Build, Test & Coverage" && $3 == "success" { found = 1 } END { exit !found }' <<<"$RUNS"; then
+          if ! awk -F'\t' '$1 == "Build, Test & Coverage" && $3 == "success" { found = 1 } END { exit !found }' \
+              <<<"$RUNS"; then
             skip "The CI check-run 'Build, Test & Coverage' did not succeed on $HEAD_SHA."
           fi
 
           # CI must have tested against the master it would merge into.
           [ -n "$CI_BASE_SHA" ] || skip "CI run did not report its base SHA."
           MASTER_SHA=$(gh api "repos/$GH_REPO/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
-          [ "$CI_BASE_SHA" = "$MASTER_SHA" ] || skip "CI ran against base $CI_BASE_SHA but $DEFAULT_BRANCH is now $MASTER_SHA; waiting for Dependabot to rebase."
+          STALE="CI ran against base $CI_BASE_SHA but $DEFAULT_BRANCH is now $MASTER_SHA;"
+          STALE="$STALE waiting for Dependabot to rebase."
+          [ "$CI_BASE_SHA" = "$MASTER_SHA" ] || skip "$STALE"
 
           gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
           echo "Merged PR #$PR at $HEAD_SHA." >> "$GITHUB_STEP_SUMMARY"

@@ -79,7 +79,9 @@ jobs:
               sleep "$interval"
             fi
           done
-          echo "::error::The self-hosted runner for plex-webhooks has not picked up the utils-pg backup verification in 10 minutes. The runner service on the host is probably down, so the nightly backup is NOT being verified."
+          echo "::error::The self-hosted runner for plex-webhooks has not picked up the utils-pg backup verification" \
+            "in 10 minutes. The runner service on the host is probably down," \
+            "so the nightly backup is NOT being verified."
           exit 1
 
   # Two independent notifier jobs, not one `needs: [verify, watchdog]`: `needs` waits for EVERY listed

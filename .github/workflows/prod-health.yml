@@ -77,7 +77,9 @@ jobs:
               sleep "$interval"
             fi
           done
-          echo "::error::The self-hosted runner for plex-webhooks has not picked up the on-host job in 10 minutes. The runner service on the host is probably down (check \`systemctl status actions.runner.*\`), so the CineLight health checks are NOT running."
+          echo "::error::The self-hosted runner for plex-webhooks has not picked up the on-host job in 10 minutes." \
+            "The runner service on the host is probably down (check \`systemctl status actions.runner.*\`)," \
+            "so the CineLight health checks are NOT running."
           exit 1
 
   # Two independent notifier jobs, not one `needs: [on-host, watchdog]`. `needs` waits for EVERY listed

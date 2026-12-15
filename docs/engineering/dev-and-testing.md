@@ -168,6 +168,12 @@ Each PR in the table updates its row when it merges.
 - PR runs are cancelled by a newer push; `master` runs never are.
 - There is no PR filter on base branch, so stacked PRs get CI too.
 
+- **Lint — workflows, Dockerfile & YAML** (job `lint`, pinned tools, the same as home-control's): `actionlint`
+  (`rhysd/actionlint:1.7.12`), `hadolint` (`hadolint/hadolint:v2.15.1`, no ignores) over `Dockerfile`, and
+  `yamllint --strict .` (yamllint 1.38.0, `.yamllint.yml`: 120 columns). Reproduce locally with the same
+  containers, or `pip install yamllint==1.38.0`. Run yamllint without `frontend/node_modules` present (CI has none),
+  for example `yamllint --strict .github docker-compose.yml .yamllint.yml src`. ShellCheck stays in the build job.
+  The frontend job also runs `npm run format:check` (Prettier).
 - The same job also runs `shellcheck` over `release.sh` and `scripts/`, the script fixture tests
   (`scripts/tests/*-test.sh`, with `docker` and `curl` faked on `PATH`), and `scripts/docker-build-test.sh`.
   That script writes a marker `application.properties`, builds the image and fails if the marker is inside it,

@@ -111,7 +111,9 @@ jobs:
       # script ending in `|| echo unknown` would otherwise swallow silently.
       - name: ShellCheck release.sh and scripts/ (and ops/)
         if: needs.changes.outputs.docs_only != 'true'
-        run: shellcheck -o check-unassigned-uppercase release.sh scripts/*.sh scripts/tests/*.sh ops/utils-pg/*.sh ops/utils-pg/tests/*.sh
+        run: >-
+          shellcheck -o check-unassigned-uppercase release.sh scripts/*.sh scripts/tests/*.sh
+          ops/utils-pg/*.sh ops/utils-pg/tests/*.sh
 
       - name: Script fixture tests
         if: needs.changes.outputs.docs_only != 'true'
@@ -178,8 +180,10 @@ jobs:
           # silently. If the diff touches production code that report is a failure, not a pass.
           TOUCHED_MAIN=$(git diff --no-renames --name-only "origin/$BASE_REF"...HEAD -- src/main/java || true)
           if [ -n "$TOUCHED_MAIN" ] \
-              && grep -qs "No lines with coverage information" "$RUNNER_TEMP/diff-cover.txt" "$RUNNER_TEMP/diff-cover.md"; then
-            echo "::error::diff-cover found no coverage information although src/main/java changed. Check --src-roots against the JaCoCo report paths."
+              && grep -qs "No lines with coverage information" \
+                "$RUNNER_TEMP/diff-cover.txt" "$RUNNER_TEMP/diff-cover.md"; then
+            echo "::error::diff-cover found no coverage information although src/main/java changed." \
+              "Check --src-roots against the JaCoCo report paths."
             exit 1
           fi
           exit "$STATUS"
@@ -230,6 +234,38 @@ jobs:
         if: needs.changes.outputs.docs_only == 'true'
         run: echo "Every changed path is documentation (*.md or docs/**)."
 
+  # ── Lint: workflows, Dockerfile, YAML ────────────────────────────────────────
+  # ShellCheck stays in the build job, ahead of the slow build. Every linter here is pinned, so "green locally"
+  # says something about CI. yamllint is strict (warnings fail) and its rules are in .yamllint.yml.
+  lint:
+    needs: changes
+    name: Lint — workflows, Dockerfile & YAML
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        if: needs.changes.outputs.docs_only != 'true'
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+      - name: hadolint
+        if: needs.changes.outputs.docs_only != 'true'
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 < Dockerfile
+
+      - name: yamllint
+        if: needs.changes.outputs.docs_only != 'true'
+        run: |
+          pip install --only-binary :all: yamllint==1.38.0
+          yamllint --strict .
+
+      - name: Documentation-only change, lint skipped
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "Every changed path is documentation (*.md or docs/**)."
+
   # ── Frontend: lint, test, coverage ───────────────────────────────────────────
   # The React app in frontend/. The Java job above also builds it (frontend-maven-plugin runs
   # npm ci + npm run build at generate-resources), so a broken build fails there; this job is the
@@ -262,6 +298,10 @@ jobs:
       - name: Lint (0 warnings)
         if: needs.changes.outputs.docs_only != 'true'
         run: cd frontend && npm run lint
+
+      - name: Formatting (Prettier)
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm run format:check
 
       - name: Unit tests and coverage floor (Vitest, 90% lines / 85% branches)
         if: needs.changes.outputs.docs_only != 'true'

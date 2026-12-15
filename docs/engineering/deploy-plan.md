@@ -85,7 +85,7 @@ no credentials cannot fetch. The self-hosted runner already sits on the host, so
 **Container and compose:**
 - `Dockerfile`: builder **`eclipse-temurin:25-jdk`** (Ubuntu, not alpine: the React build's
   `frontend-maven-plugin` downloads a glibc Node that cannot run on musl), using `./mvnw package -DskipTests`.
-  Runtime `eclipse-temurin:25-jre-alpine` plus `curl`, `EXPOSE 8080`, `HEALTHCHECK` on
+  Runtime `eclipse-temurin:25-jre-alpine` (no extra packages; BusyBox `wget` is the health probe, in exec form), `EXPOSE 8080`, `HEALTHCHECK` on
   `/actuator/health/container`, and the label
   `org.opencontainers.image.source=https://github.com/gregochr/plex-webhooks`, which ties the package to this
   repo because the image name differs from the repo name.

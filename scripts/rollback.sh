@@ -246,7 +246,7 @@ docker compose -f docker-compose.yml -f "$OVERRIDE_FILE" up -d --no-deps "$SERVI
 echo "==> Waiting for health"
 healthy=false
 for _ in $(seq 1 "$HEALTH_ATTEMPTS"); do
-    if docker exec "$CONTAINER" sh -c 'curl -sf http://localhost:8080/actuator/health/container' >/dev/null 2>&1; then
+    if docker exec "$CONTAINER" wget -q -O /dev/null http://localhost:8080/actuator/health/container >/dev/null 2>&1; then
         healthy=true
         break
     fi

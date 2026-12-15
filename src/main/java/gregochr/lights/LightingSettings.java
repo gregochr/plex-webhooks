@@ -22,6 +22,13 @@ public class LightingSettings {
     private volatile String startScene;
     private volatile String stopScene;
 
+    /**
+     * Creates the settings from their configured values.
+     *
+     * @param group the room or zone to dim, from {@code hue.group}
+     * @param startScene the start scene key, from {@code hue.start-scene}
+     * @param stopScene the stop scene key, from {@code hue.stop-scene}
+     */
     public LightingSettings(
             @Value("${hue.group}") String group,
             @Value("${hue.start-scene}") String startScene,
@@ -31,6 +38,11 @@ public class LightingSettings {
         this.stopScene = stopScene;
     }
 
+    /**
+     * Replaces the group and scenes when {@code hue.group}, {@code hue.start-scene} or {@code hue.stop-scene} change.
+     *
+     * @param event the settings that were updated
+     */
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         Map<String, String> updates = event.getUpdatedProperties();

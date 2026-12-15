@@ -15,6 +15,13 @@ public class ConfigSectionsService {
     private final ConfigurationViewService configurationViewService;
     private final boolean adminTabEnabled;
 
+    /**
+     * Creates the service.
+     *
+     * @param configurationViewService supplies the sections and the set of keys that may be written
+     * @param adminTabEnabled whether the dashboard shows the admin tab, from {@code dashboard.admin-tab-enabled}
+     *     (default false)
+     */
     public ConfigSectionsService(ConfigurationViewService configurationViewService,
                                  @Value("${dashboard.admin-tab-enabled:false}") boolean adminTabEnabled) {
         this.configurationViewService = configurationViewService;

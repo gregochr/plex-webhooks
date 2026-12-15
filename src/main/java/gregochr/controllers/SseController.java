@@ -10,15 +10,30 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+/** Serves the server-sent event stream that dashboards subscribe to. */
 @RestController
 @RequestMapping("/api")
 public class SseController {
     private final SseService sseService;
 
+    /**
+     * Creates the controller.
+     *
+     * @param sseService registers subscribers and broadcasts to them
+     */
     public SseController(SseService sseService) {
         this.sseService = sseService;
     }
 
+    /**
+     * Opens an event stream: {@code GET /api/events?clientId=...}. The client address is the first entry of
+     * {@code X-Forwarded-For} when present, otherwise the socket's remote address.
+     *
+     * @param clientId the caller's own identifier for this subscription
+     * @param userAgent the {@code User-Agent} header, empty when absent
+     * @param request the request, used to find the client address
+     * @return the emitter the events are written to
+     */
     @GetMapping(path = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter subscribe(
             @RequestParam String clientId,

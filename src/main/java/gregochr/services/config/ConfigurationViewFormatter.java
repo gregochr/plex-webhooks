@@ -8,11 +8,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Turns the raw property sections into the display model used by the configuration page: labels, typed values,
+ * masked secrets and an editable flag per section. The scene keys {@code hue.start-scene} and
+ * {@code hue.stop-scene} are left out.
+ */
 @Component
 public class ConfigurationViewFormatter {
 
     private static final Set<String> HIDDEN_KEYS = Set.of("hue.start-scene", "hue.stop-scene");
 
+    /**
+     * Builds the display sections from the raw property sections.
+     *
+     * @param raw the sections read from the properties file
+     * @return one section per raw section that still has visible items, in the original order
+     */
     public List<ConfigurationViewSection> buildSections(List<PropertySection> raw) {
         List<ConfigurationViewSection> sections = new ArrayList<>();
         for (PropertySection section : raw) {

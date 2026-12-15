@@ -39,6 +39,11 @@ public class PostgresPlaybackEventRepository implements PlaybackEventRepository 
 
     private final JdbcClient jdbc;
 
+    /**
+     * Creates the repository.
+     *
+     * @param jdbc the client over the application's {@code DataSource}
+     */
     public PostgresPlaybackEventRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }

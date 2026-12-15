@@ -7,9 +7,16 @@ import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 
+/** Turns uncaught I/O and JSON parsing failures from any controller into a 500 response carrying the message. */
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
+    /**
+     * Answers an {@link IOException} with 500 and the exception message as the body.
+     *
+     * @param e the exception
+     * @return the 500 response
+     */
     @ExceptionHandler(IOException.class)
     public ResponseEntity<String> handleIOException(IOException e) {
         return ResponseEntity.internalServerError().body(e.getMessage());

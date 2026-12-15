@@ -4,6 +4,15 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Instant;
 
+/**
+ * One connected server-sent-events subscriber.
+ *
+ * @param clientId the id the browser supplied, used to replace an earlier connection from the same client
+ * @param emitter the open response stream events are written to
+ * @param userAgent the {@code User-Agent} header, possibly null
+ * @param ipAddress the remote address of the connection
+ * @param connectedAt when the subscription was made
+ */
 public record SseClient(
         String clientId,
         SseEmitter emitter,
@@ -11,6 +20,12 @@ public record SseClient(
         String ipAddress,
         Instant connectedAt
 ) {
+    /**
+     * A short description of the client's browser and operating system taken from its User-Agent, such as
+     * {@code Chrome on macOS}.
+     *
+     * @return that description, or {@code Unknown} if there is no User-Agent
+     */
     public String getBrowserInfo() {
         if (userAgent == null || userAgent.isEmpty()) {
             return "Unknown";

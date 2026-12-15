@@ -18,6 +18,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * REST endpoints under {@code /api/config}: read the dashboard configuration and change the Hue switch,
+ * the Plex command rules, the Hue scenes and other settings. Every change is broadcast to dashboards over SSE.
+ */
 @RestController
 @RequestMapping("/api/config")
 public class ConfigController {
@@ -27,6 +31,14 @@ public class ConfigController {
     private final ConfigurationViewService configurationViewService;
     private final ClientConfigService clientConfigService;
 
+    /**
+     * Creates the controller.
+     *
+     * @param configService the store the Hue switch is written to
+     * @param sseService broadcasts the new configuration to connected dashboards
+     * @param configurationViewService validates and saves property changes
+     * @param clientConfigService builds the dashboard configuration snapshot
+     */
     public ConfigController(ConfigService configService, SseService sseService,
                             ConfigurationViewService configurationViewService,
                             ClientConfigService clientConfigService) {
@@ -42,6 +54,11 @@ public class ConfigController {
         return clientConfigService.snapshot();
     }
 
+    /**
+     * Switches the Hue integration on or off: {@code PUT /api/config/hue-enabled} with a body such as
+     * {@code {"enabled": false}} (a missing {@code enabled} means true).
+     * Returns the new configuration and broadcasts it.
+     */
     @PutMapping("/hue-enabled")
     public ClientConfig setHueEnabled(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
@@ -56,6 +73,11 @@ public class ConfigController {
         return config;
     }
 
+    /**
+     * Saves the Plex command on/off rules for one media type: {@code PUT /api/config/plex-commands/{mediaType}}
+     * with a map of rule key to boolean. Keys that do not belong to the media type are ignored. Returns 404 for an
+     * unknown media type, otherwise 200 with the request body, and broadcasts the new configuration.
+     */
     @PutMapping("/plex-commands/{mediaType}")
     public ResponseEntity<Map<String, Boolean>> savePlexCommands(
             @PathVariable String mediaType,
@@ -78,6 +100,11 @@ public class ConfigController {
         return ResponseEntity.ok(body);
     }
 
+    /**
+     * Saves one Hue scene choice: {@code PUT /api/config/hue-scene} with {@code key} (the setting) and
+     * {@code sceneId}. Returns 400 when either is missing or not valid, otherwise 200 with the saved pair, and
+     * broadcasts the new configuration.
+     */
     @PutMapping("/hue-scene")
     public ResponseEntity<Map<String, String>> saveHueScene(@RequestBody Map<String, String> body) throws IOException {
         String key = body.get("key");
@@ -93,6 +120,11 @@ public class ConfigController {
         return ResponseEntity.ok(Map.of("key", key, "sceneId", sceneId));
     }
 
+    /**
+     * Saves a batch of settings: {@code PUT /api/config/properties} with a map of property key to value. Unknown keys
+     * are ignored; a known key with an invalid value, or a body with no known keys, returns 400. Otherwise returns 200
+     * with the saved entries.
+     */
     @PutMapping("/properties")
     public ResponseEntity<Map<String, String>> saveProperties(
             @RequestBody Map<String, String> body) throws IOException {

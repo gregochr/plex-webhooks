@@ -47,6 +47,11 @@ public class DebugController {
     private final PlaybackService playbackService;
     private final Duration wait;
 
+    /**
+     * Creates the controller with the production wait of 60 seconds for the playback queue.
+     *
+     * @param playbackService the queue the debug event is submitted to
+     */
     @Autowired
     public DebugController(PlaybackService playbackService) {
         this(playbackService, WAIT);
@@ -57,6 +62,17 @@ public class DebugController {
         this.wait = wait;
     }
 
+    /**
+     * Runs one debug command: {@code POST /api/debug/{command}} with optional {@code type} (default {@code movie})
+     * and {@code title}. The command is submitted to the playback queue and the call waits for its outcome, then
+     * answers with the command, type, whether a scene was applied or restored, the outcome name and the event id.
+     * Answers 504 if the queue stays busy past the wait and 503 if it is shut down.
+     *
+     * @param command the event to simulate, such as {@code play} or {@code stop}
+     * @param type the media type, defaulting to {@code movie}
+     * @param title the title to report; a default is used when blank or absent
+     * @return the result as a map
+     */
     @PostMapping("/{command}")
     public Map<String, Object> triggerCommand(
             @PathVariable String command,

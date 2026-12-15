@@ -78,6 +78,13 @@ public class PlaybackLights {
      */
     private long sessionEndsAtMillis;
 
+    /**
+     * Creates the lights controller.
+     *
+     * @param hue the client for hue-service
+     * @param settings the configured group and scenes
+     * @param clock the time source for fade timing
+     */
     public PlaybackLights(HomeControlHue hue, LightingSettings settings, Clock clock) {
         this.hue = hue;
         this.settings = settings;

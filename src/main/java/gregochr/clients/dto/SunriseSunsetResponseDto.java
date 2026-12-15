@@ -8,6 +8,13 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
+/**
+ * The sunrise-sunset.org response.
+ *
+ * @param status the provider's status, such as {@code OK}
+ * @param tzid the time zone id the provider used
+ * @param sunriseSunsetResultDto the {@code results} object, null when the provider answered with an error
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SunriseSunsetResponseDto(
         String status,

@@ -30,14 +30,31 @@ public record PlexOutcome(Kind kind, String sceneId) {
         FAILED
     }
 
+    /**
+     * Creates an outcome that has no scene.
+     *
+     * @param kind the outcome category
+     * @return the outcome
+     */
     public static PlexOutcome of(Kind kind) {
         return new PlexOutcome(kind, null);
     }
 
+    /**
+     * Creates the outcome for a scene that was activated.
+     *
+     * @param sceneId the Hue scene that was activated
+     * @return a {@link Kind#SCENE_APPLIED} outcome
+     */
     public static PlexOutcome applied(String sceneId) {
         return new PlexOutcome(Kind.SCENE_APPLIED, sceneId);
     }
 
+    /**
+     * Creates the outcome for a room that is fading back to how it was.
+     *
+     * @return a {@link Kind#RESTORED} outcome
+     */
     public static PlexOutcome restored() {
         return new PlexOutcome(Kind.RESTORED, null);
     }

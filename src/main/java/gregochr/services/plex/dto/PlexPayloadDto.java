@@ -17,10 +17,23 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record PlexPayloadDto(String event, @JsonProperty("Metadata") PlexMetadataDto metadata,
         @JsonProperty("Player") PlexPlayerDto player, Boolean skipLights) {
 
+    /**
+     * Creates a payload with {@code skipLights} false.
+     *
+     * @param event the event, such as {@code media.play}
+     * @param metadata the item
+     * @param player the player
+     */
     public PlexPayloadDto(String event, PlexMetadataDto metadata, PlexPlayerDto player) {
         this(event, metadata, player, Boolean.FALSE);
     }
 
+    /**
+     * Creates a payload with no player and {@code skipLights} false.
+     *
+     * @param event the event, such as {@code media.play}
+     * @param metadata the item
+     */
     public PlexPayloadDto(String event, PlexMetadataDto metadata) {
         this(event, metadata, null, Boolean.FALSE);
     }

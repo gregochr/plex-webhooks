@@ -35,6 +35,16 @@ public class PlaybackDatabaseConfig {
     static final long NEVER_FAIL_ON_STARTUP = -1;
     static final int MAX_POOL_SIZE = 4;
 
+    /**
+     * Defines the Hikari connection pool, built in code from {@code spring.datasource.url}, {@code username} and
+     * {@code password}. It holds at most 4 connections, waits 3 s for one, and does not fail startup if the
+     * database is down. Closed when the context shuts down.
+     *
+     * @param url the JDBC URL
+     * @param username the database user, empty if none
+     * @param password the database password, empty if none
+     * @return the connection pool
+     */
     @Bean(destroyMethod = "close")
     public HikariDataSource dataSource(@Value("${spring.datasource.url}") String url,
             @Value("${spring.datasource.username:}") String username,
@@ -50,26 +60,63 @@ public class PlaybackDatabaseConfig {
         return new HikariDataSource(config);
     }
 
+    /**
+     * Defines the {@link JdbcClient} used by the repositories.
+     *
+     * @param dataSource the application's data source
+     * @return a JDBC client over it
+     */
     @Bean
     public JdbcClient jdbcClient(DataSource dataSource) {
         return JdbcClient.create(dataSource);
     }
 
+    /**
+     * Defines the Flyway instance that migrates the schema; the lifecycle bean runs it, retrying until it
+     * succeeds.
+     *
+     * @param dataSource the application's data source
+     * @return the configured Flyway
+     */
     @Bean
     public Flyway flyway(DataSource dataSource) {
         return Flyway.configure().dataSource(dataSource).load();
     }
 
+    /**
+     * Defines the Postgres repository for playback events.
+     *
+     * @param jdbcClient the JDBC client over the pool
+     * @return the playback event repository
+     */
     @Bean
     public PlaybackEventRepository playbackEventRepository(JdbcClient jdbcClient) {
         return new PostgresPlaybackEventRepository(jdbcClient);
     }
 
+    /**
+     * Defines the asynchronous writer that stores playback events off the webhook thread.
+     *
+     * @param repository stores the events
+     * @param clock the application clock, used to rate-limit warnings
+     * @return the playback history writer
+     */
     @Bean
     public PlaybackHistoryWriter playbackHistoryWriter(PlaybackEventRepository repository, Clock clock) {
         return new PlaybackHistoryWriter(repository, clock);
     }
 
+    /**
+     * Defines the listener that prepares playback history once the database is ready.
+     *
+     * @param repository stores and reads playback events
+     * @param history the in-memory history to seed from the table
+     * @param playbackService whose next id is raised past the stored ids
+     * @param writer the asynchronous writer to mark ready
+     * @param taskScheduler runs the retention task
+     * @param clock the application clock
+     * @return the playback ready listener
+     */
     @Bean
     public PlaybackReadyListener playbackReadyListener(PlaybackEventRepository repository, PlaybackHistory history,
             PlaybackService playbackService, PlaybackHistoryWriter writer, TaskScheduler taskScheduler,
@@ -77,6 +124,12 @@ public class PlaybackDatabaseConfig {
         return new PlaybackReadyListener(repository, history, playbackService, writer, taskScheduler, clock);
     }
 
+    /**
+     * Defines the database copy of the settings.
+     *
+     * @param jdbcClient the JDBC client over the pool
+     * @return the Postgres-backed settings repository
+     */
     @Bean
     public SettingsRepository settingsRepository(JdbcClient jdbcClient) {
         return new PostgresSettingsRepository(jdbcClient);

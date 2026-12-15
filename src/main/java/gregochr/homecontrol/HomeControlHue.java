@@ -60,6 +60,11 @@ public class HomeControlHue {
     private final String baseUrl;
     private final Sleeper sleeper;
 
+    /**
+     * Creates the client for hue-service with the default timeouts.
+     *
+     * @param baseUrl hue-service's base URL, from {@code hue.service-url} (default {@code http://127.0.0.1:8782})
+     */
     @Autowired
     public HomeControlHue(@Value("${hue.service-url:http://127.0.0.1:8782}") String baseUrl) {
         this(baseUrl, READ_TIMEOUT, Thread::sleep);

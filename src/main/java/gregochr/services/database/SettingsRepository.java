@@ -14,6 +14,11 @@ public interface SettingsRepository {
     /** Inserts the key, or updates its value (and {@code updated_at}) when the value differs. */
     void upsert(String key, String value, Instant at);
 
+    /**
+     * Removes the setting with this key; does nothing if it is not stored.
+     *
+     * @param key the setting key to remove
+     */
     void delete(String key);
 
     /** Appends one row to the change log. */

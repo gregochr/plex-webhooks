@@ -29,6 +29,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Reads and writes the application's settings file ({@code application.properties}, or the file named by
+ * {@link #CONFIG_FILE_PROPERTY}). Saves rewrite the file atomically and are remembered in memory so reads see
+ * them before the next restart.
+ */
 @Repository
 public class PropertiesRepository {
     /**
@@ -47,6 +52,12 @@ public class PropertiesRepository {
      */
     private final Map<String, String> savedValues = new ConcurrentHashMap<>();
 
+    /**
+     * Creates the repository over the settings file: the path in {@link #CONFIG_FILE_PROPERTY} if set, otherwise
+     * the classpath {@code application.properties}.
+     *
+     * @param environment the Spring environment, used to find the settings file and to resolve current values
+     */
     @Autowired
     public PropertiesRepository(Environment environment) {
         this(environment, settingsResource(environment));
@@ -66,6 +77,14 @@ public class PropertiesRepository {
         this.propertiesResource = propertiesResource;
     }
 
+    /**
+     * Reads the settings file as titled sections. A {@code #} comment line starts a new section whose title is the
+     * comment text; entries before any comment go in {@code General}. Each value is the effective one (a saved
+     * value, else the Spring environment, else empty). An unreadable file is logged and yields the sections read
+     * so far.
+     *
+     * @return the sections in file order
+     */
     public List<PropertySection> readAllEntries() {
         List<PropertySection> sections = new ArrayList<>();
         String currentTitle = "General";
@@ -139,6 +158,17 @@ public class PropertiesRepository {
         return entries;
     }
 
+    /**
+     * Updates the given keys in the settings file, keeping every other line, comment and blank line as it was.
+     * A key the file does not yet contain is appended. The write is atomic, and the values become visible to
+     * {@link #readAllEntries()} only once it has succeeded.
+     *
+     * @param updates the keys and their new single-line values
+     * @param propertiesFile the file to rewrite
+     * @throws IllegalArgumentException if a key is blank or holds a separator or comment character, or a value
+     *     holds a line break
+     * @throws IOException if the file cannot be read or replaced
+     */
     public void saveProperties(Map<String, String> updates, Path propertiesFile) throws IOException {
         for (Map.Entry<String, String> update : updates.entrySet()) {
             requireSingleLine(update.getKey(), update.getValue());
@@ -219,6 +249,12 @@ public class PropertiesRepository {
         Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
     }
 
+    /**
+     * Resolves the settings file to a path on disk.
+     *
+     * @return the file's path
+     * @throws IOException if the settings resource is not a file, such as one inside a jar
+     */
     public Path resolvePropertiesPath() throws IOException {
         return propertiesResource.getFile().toPath();
     }

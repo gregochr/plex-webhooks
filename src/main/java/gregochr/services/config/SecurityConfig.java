@@ -14,6 +14,10 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
+/**
+ * Spring Security setup for the app: stateless HTTP Basic authentication in front of the configuration and
+ * debug write endpoints, with the dashboard, events stream, Plex webhook and health check left open.
+ */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
@@ -21,12 +25,27 @@ public class SecurityConfig {
     private final String adminUsername;
     private final String adminPassword;
 
+    /**
+     * Creates the configuration with the single admin account's credentials.
+     *
+     * @param adminUsername the admin user name, from {@code app.admin.username}
+     * @param adminPassword the admin password, from {@code app.admin.password}
+     */
     public SecurityConfig(@Value("${app.admin.username}") String adminUsername,
             @Value("${app.admin.password}") String adminPassword) {
         this.adminUsername = adminUsername;
         this.adminPassword = adminPassword;
     }
 
+    /**
+     * Defines the security filter chain. CSRF and sessions are off (stateless Basic auth). Public: the dashboard
+     * assets, the read-only {@code /api} routes, {@code POST /plex} and {@code /actuator/health}. Other actuator
+     * paths are denied. {@code PUT /api/config/**} and {@code POST /api/debug/**} need authentication.
+     *
+     * @param http the builder Spring Security supplies
+     * @return the filter chain
+     * @throws Exception if the chain cannot be built
+     */
     @SuppressFBWarnings(
             value = "SPRING_CSRF_PROTECTION_DISABLED",
             justification = "CineLight is a stateless, single-user home-network appliance using HTTP Basic auth. "
@@ -56,6 +75,12 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Defines the in-memory user store holding the one admin user, with the {@code ADMIN} role, built from the
+     * configured credentials.
+     *
+     * @return the user details service used by HTTP Basic authentication
+     */
     @Bean
     public UserDetailsService userDetailsService() {
         return new InMemoryUserDetailsManager(

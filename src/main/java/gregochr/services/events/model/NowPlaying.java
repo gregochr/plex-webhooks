@@ -50,6 +50,11 @@ public record NowPlaying(
             this.label = label;
         }
 
+        /**
+         * The label Jackson writes for this state, such as {@code Playing}.
+         *
+         * @return the display label
+         */
         @JsonValue
         public String label() {
             return label;

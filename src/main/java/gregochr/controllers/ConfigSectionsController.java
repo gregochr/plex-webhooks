@@ -13,6 +13,11 @@ public class ConfigSectionsController {
 
     private final ConfigSectionsService service;
 
+    /**
+     * Creates the controller.
+     *
+     * @param service builds the settings sections view
+     */
     public ConfigSectionsController(ConfigSectionsService service) {
         this.service = service;
     }

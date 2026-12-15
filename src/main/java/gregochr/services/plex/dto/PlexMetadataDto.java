@@ -19,10 +19,28 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 public record PlexMetadataDto(String title, int duration, String type, String grandparentTitle,
         Integer parentIndex, Integer index, Integer year, String ratingKey, Long viewOffset) {
 
+    /**
+     * Creates metadata with just a title, duration and type; every other field is null.
+     *
+     * @param title the item title
+     * @param duration length in milliseconds
+     * @param type the Plex media type
+     */
     public PlexMetadataDto(String title, int duration, String type) {
         this(title, duration, type, null, null, null, null, null, null);
     }
 
+    /**
+     * Creates metadata with the descriptive fields only; {@code ratingKey} and {@code viewOffset} are null.
+     *
+     * @param title the item title
+     * @param duration length in milliseconds
+     * @param type the Plex media type
+     * @param grandparentTitle the show or artist
+     * @param parentIndex the season number
+     * @param index the episode number
+     * @param year the release year
+     */
     public PlexMetadataDto(String title, int duration, String type, String grandparentTitle, Integer parentIndex,
             Integer index, Integer year) {
         this(title, duration, type, grandparentTitle, parentIndex, index, year, null, null);

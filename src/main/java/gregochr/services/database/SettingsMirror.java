@@ -53,6 +53,15 @@ public class SettingsMirror implements DatabaseReadyListener {
     private volatile boolean ready;
     private volatile Runnable schemaMissingHandler = () -> { };
 
+    /**
+     * Creates the mirror and its 5 s reconcile task, which does not run until the database is ready.
+     *
+     * @param repository the database copy of the settings
+     * @param properties the settings file whose text is mirrored
+     * @param transaction runs each reconcile in one transaction
+     * @param taskScheduler runs the periodic check
+     * @param clock supplies the timestamps stored with each change and the warning rate limit
+     */
     public SettingsMirror(SettingsRepository repository, PropertiesRepository properties,
             TransactionTemplate transaction, TaskScheduler taskScheduler, Clock clock) {
         this.repository = repository;

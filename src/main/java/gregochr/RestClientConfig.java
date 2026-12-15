@@ -8,8 +8,10 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+/** Supplies the {@link RestClient} used for the outbound lookups (postcodes.io and sunrise-sunset.org). */
 @Configuration
 public class RestClientConfig {
+    /** Creates the shared {@link RestClient} bean from {@link #restClientBuilder()}. */
     @Bean
     public RestClient restClient() {
         return restClientBuilder().build();

@@ -13,10 +13,20 @@ import java.util.Map;
 public class HueSceneCatalogController {
     private final HueSceneCatalog hueSceneCatalog;
 
+    /**
+     * Creates the controller.
+     *
+     * @param hueSceneCatalog the cached catalog to serve
+     */
     public HueSceneCatalogController(HueSceneCatalog hueSceneCatalog) {
         this.hueSceneCatalog = hueSceneCatalog;
     }
 
+    /**
+     * The cached scenes with the configured start and stop scenes: {@code GET /api/hue/scenes}.
+     *
+     * @return the scene view
+     */
     @GetMapping("/scenes")
     public HueSceneCatalog.View getScenes() {
         return hueSceneCatalog.view();

@@ -16,6 +16,10 @@ public class SchedulingConfig {
     static final int POOL_SIZE = 7;
     static final String THREAD_NAME_PREFIX = "cinelight-scheduler-";
 
+    /**
+     * Creates the {@link TaskScheduler} bean: a fixed pool of {@link #POOL_SIZE} threads whose tasks are removed
+     * from the queue when cancelled.
+     */
     @Bean
     public TaskScheduler taskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

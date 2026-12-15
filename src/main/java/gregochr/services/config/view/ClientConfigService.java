@@ -20,6 +20,13 @@ public class ClientConfigService {
     private final LightingSettings lightingSettings;
     private final PlexCommandConfig plexCommandConfig;
 
+    /**
+     * Creates the service over the live configuration sources.
+     *
+     * @param configService supplies the Hue integration flag
+     * @param lightingSettings supplies the start and stop scenes
+     * @param plexCommandConfig supplies which Plex commands are enabled per media type
+     */
     public ClientConfigService(ConfigService configService, LightingSettings lightingSettings,
             PlexCommandConfig plexCommandConfig) {
         this.configService = configService;
@@ -27,6 +34,12 @@ public class ClientConfigService {
         this.plexCommandConfig = plexCommandConfig;
     }
 
+    /**
+     * Captures the current client configuration: the Hue flag, the start and stop scenes, and for each Plex media
+     * type which of play, resume, stop, pause and scrobble are enabled.
+     *
+     * @return a new snapshot of the live settings
+     */
     public ClientConfig snapshot() {
         Map<String, Map<String, Boolean>> plexCommands = new LinkedHashMap<>();
         for (PlexMediaType mediaType : PlexMediaType.values()) {

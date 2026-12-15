@@ -34,8 +34,36 @@
         <property name="ignorePattern" value="^package.*|^import.*|a href|href|http://|https://|ftp://"/>
     </module>
 
+    <!-- Test sources are exempt from the missing-javadoc checks only (every other check still runs on them), as in
+         home-control. maven-checkstyle-plugin exposes the resolved path of suppressionsLocation as this property. -->
+    <module name="SuppressionFilter">
+        <property name="file" value="${checkstyle.suppressions.file}"/>
+    </module>
+
     <!-- ── Tree walker checks ────────────────────────────────────────────── -->
     <module name="TreeWalker">
+
+        <!-- Javadoc on every public type, method and constructor in src/main, as home-control's goldenhour mandate.
+             MissingJavadoc* report a Javadoc that is ABSENT; JavadocType/JavadocMethod only validate one that is
+             present. Exempt: bean getters/setters (allowMissingPropertyJavadoc) and @Override methods (default
+             allowedAnnotations). The mandate is presence: @param/@return tags are not required (record Javadoc would
+             otherwise repeat every component), but any tag that is written must be valid. -->
+        <module name="MissingJavadocType">
+            <property name="scope" value="public"/>
+        </module>
+        <module name="MissingJavadocMethod">
+            <property name="scope" value="public"/>
+            <property name="allowMissingPropertyJavadoc" value="true"/>
+        </module>
+        <module name="JavadocMethod">
+            <property name="allowMissingParamTags" value="true"/>
+            <property name="allowMissingReturnTag" value="true"/>
+            <property name="accessModifiers" value="public"/>
+        </module>
+        <module name="JavadocType">
+            <property name="allowMissingParamTags" value="true"/>
+            <property name="scope" value="public"/>
+        </module>
 
         <!-- Imports -->
         <module name="AvoidStarImport"/>

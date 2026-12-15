@@ -17,10 +17,16 @@ public class StartupInfoLogger {
 
     private final Environment environment;
 
+    /**
+     * Creates the logger.
+     *
+     * @param environment the Spring environment holding the version, commit and settings path
+     */
     public StartupInfoLogger(Environment environment) {
         this.environment = environment;
     }
 
+    /** Logs the version, commit and settings file once the application is ready ({@link ApplicationReadyEvent}). */
     @EventListener(ApplicationReadyEvent.class)
     public void logBuild() {
         LOGGER.info(describe());

@@ -7,7 +7,8 @@ services:
     # The host user's ids, from ~/cinelight/.env (`id -u`, `id -g`). The app rewrites its settings file in
     # /config, and the files it writes must stay readable by that host user and by scripts/rollback.sh: the
     # host has no non-interactive sudo, so a file owned by some container uid could never be restored.
-    user: "${CINELIGHT_UID:?CINELIGHT_UID must be set in .env (id -u)}:${CINELIGHT_GID:?CINELIGHT_GID must be set in .env (id -g)}"
+    user: "${CINELIGHT_UID:?CINELIGHT_UID must be set in .env (id -u)}:\
+      ${CINELIGHT_GID:?CINELIGHT_GID must be set in .env (id -g)}"
     env_file:
       - ./.env
     environment:
@@ -40,7 +41,7 @@ services:
     stop_grace_period: 20s
     healthcheck:
       # `ping` only (see application.yml), so a Hue or DIRIGERA outage never marks this unhealthy.
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/container >/dev/null"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health/container"]
       interval: 30s
       timeout: 10s
       retries: 3

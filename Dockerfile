@@ -26,8 +26,6 @@ FROM eclipse-temurin:25-jre-alpine
 # so without this label GitHub does not link the two and `GITHUB_TOKEN` cannot manage the package.
 LABEL org.opencontainers.image.source="https://github.com/gregochr/plex-webhooks"
 
-RUN apk add --no-cache curl
-
 # A default non-root user for `docker run` without --user. docker-compose.yml overrides it with the host user's
 # uid:gid, so that the settings file the app rewrites in /config stays owned by that host user.
 RUN addgroup -g 1001 appgroup && adduser -D -u 1001 -G appgroup appuser
@@ -41,9 +39,9 @@ RUN mkdir -p /config && chown appuser:appgroup /config
 # The `container` health group is `ping` only, so a Hue, DIRIGERA or third-party outage never marks the
 # container unhealthy and never gets it restarted.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -fsS http://localhost:8080/actuator/health/container >/dev/null || exit 1
+    CMD ["wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health/container"]
 
-USER appuser
+USER 1001:1001
 EXPOSE 8080
 
 # deploy.yml passes these; StartupInfoLogger logs them at startup.

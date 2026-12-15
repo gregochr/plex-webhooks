@@ -108,7 +108,8 @@ jobs:
           # missing file would crash-loop it; failing here says why, before anything is pulled or stopped.
           if [ ! -f "$SETTINGS_FILE" ]; then
             echo "ERROR: $SETTINGS_FILE is missing." >&2
-            echo "       Copy your application.properties there (see docs/engineering/deploy-plan.md, owner actions)." >&2
+            echo "       Copy your application.properties there" \
+              "(see docs/engineering/deploy-plan.md, owner actions)." >&2
             exit 1
           fi
           if [ ! -f "$COMPOSE_DIR/.env" ]; then

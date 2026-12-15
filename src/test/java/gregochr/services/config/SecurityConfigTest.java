@@ -1,6 +1,8 @@
 package gregochr.services.config;
 
 import gregochr.commands.PlexCommandConfig;
+import gregochr.commands.PlexEvent;
+import gregochr.commands.PlexOutcome;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.controllers.PlaybackController;
@@ -13,10 +15,14 @@ import gregochr.controllers.ConfigController;
 import gregochr.controllers.ConfigSectionsController;
 import gregochr.controllers.DebugController;
 import gregochr.controllers.PlexController;
-import gregochr.controllers.hue.HueSceneController;
 import gregochr.controllers.hue.HueStatusController;
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.BridgeStatus;
+import gregochr.homecontrol.HomeControlHue;
+import gregochr.lights.LightingSettings;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.sse.SseService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Clock;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 import static gregochr.support.TestClocks.FIXED;
@@ -61,7 +68,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         properties = {
                 "app.admin.username=admin",
                 "app.admin.password=cinelight",
-                "hue.hub-address=192.168.1.100",
                 "hue.status-interval=30000",
                 "hue.application-key=SECRET-CANARY-1234"})
 @Import({SecurityConfig.class, ConfigService.class, ConfigurationViewService.class, ClientConfigService.class,
@@ -96,16 +102,26 @@ public class SecurityConfigTest {
     private SseService sseService;
 
     @MockitoBean
-    private HueSceneController hueSceneController;
+    private LightingSettings lightingSettings;
+
+    @MockitoBean
+    private PlaybackLights playbackLights;
 
     @MockitoBean
     private HueSceneCatalog hueSceneCatalog;
 
     @MockitoBean
-    private HueBridgeClient hueBridgeClient;
+    private HomeControlHue homeControlHue;
 
     @MockitoBean
     private PropertiesRepository propertiesRepository;
+
+    @BeforeEach
+    void lightsAnswer() {
+        when(playbackLights.handle(PlexEvent.PLAY, new Playback(null, null, 1000L)))
+                .thenReturn(PlexOutcome.applied("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
+    }
 
     @MockitoBean
     private ConfigurationViewFormatter configurationViewFormatter;
@@ -113,8 +129,8 @@ public class SecurityConfigTest {
     @DisplayName("GET /api/config is accessible without authentication and returns the shared config shape")
     @Test
     public void testGetConfigNoAuth() throws Exception {
-        when(hueSceneController.getStartScene()).thenReturn("start-id");
-        when(hueSceneController.getStopScene()).thenReturn("stop-id");
+        when(lightingSettings.getStartScene()).thenReturn("start-id");
+        when(lightingSettings.getStopScene()).thenReturn("stop-id");
 
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
@@ -372,10 +388,11 @@ public class SecurityConfigTest {
     @DisplayName("GET /api/hue/status is accessible without authentication")
     @Test
     public void testGetHueStatusNoAuth() throws Exception {
-        when(hueBridgeClient.getHubId()).thenReturn("001788fffe7107c8");
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.of(new BridgeStatus(true, "0123456789abcdef", false)));
 
         mockMvc.perform(get("/api/hue/status"))
                 .andExpect(status().isOk())
-                .andExpect(content().json("{\"hubId\":\"001788fffe7107c8\",\"timestamp\":\"2024-03-15T12:00:00Z\"}"));
+                .andExpect(content().json("{\"hubId\":\"0123456789abcdef\",\"connected\":true,"
+                        + "\"timestamp\":\"2024-03-15T12:00:00Z\"}"));
     }
 }

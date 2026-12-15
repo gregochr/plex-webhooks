@@ -1,5 +1,7 @@
 package gregochr.commands;
 
+import gregochr.lights.Playback;
+import gregochr.services.plex.dto.PlexMetadataDto;
 import gregochr.services.plex.dto.PlexPayloadDto;
 
 import java.util.Optional;
@@ -23,9 +25,14 @@ public class PlexCommandFactory {
         Optional<PlexMediaType> mediaType = PlexMediaType.fromType(type);
         if (mediaType.isPresent()) {
             return PlexEvent.fromEvent(event)
-                    .map(plexEvent -> new PlexCommand(plexEvent, title, duration, mediaType.get()))
+                    .map(plexEvent -> new PlexCommand(plexEvent, title, duration, mediaType.get(),
+                            playback(this.plexPayload.metadata()), this.plexPayload.skipsLights()))
                     .orElse(new PlexCommand(event, mediaType.get()));
         }
         return new PlexCommand(event, null);
+    }
+
+    private static Playback playback(PlexMetadataDto metadata) {
+        return new Playback(metadata.ratingKey(), metadata.viewOffset(), metadata.duration());
     }
 }

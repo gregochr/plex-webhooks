@@ -10,7 +10,8 @@ same PR.
 - Copy `src/main/resources/application.properties.example` to `application.properties` (git-ignored).
 - `CINELIGHT_ADMIN_PASSWORD` sets the admin password (dev fallback `changeme`).
 - `./mvnw spring-boot:run` starts the app; the React dashboard is `GET /`. See "The frontend" below.
-- `hue-java-client` comes from JitPack, so no GitHub token or `~/.m2/settings.xml` entry is needed.
+- Lights go through home-control's `hue-service`: set `hue.service-url`, `hue.group` (`rooms/<key>`) and the scene keys
+  (`hue.start-scene`, `hue.stop-scene`, from its `GET /v1/catalogue`). Tests never reach a real service.
 
 ## Project layout
 

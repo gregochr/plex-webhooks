@@ -1,6 +1,5 @@
-package gregochr.controllers.hue;
+package gregochr.lights;
 
-import gregochr.hue.client.HueBridgeClient;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -9,21 +8,25 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
-import java.util.Optional;
 
+/**
+ * Which room to dim and which scenes to use, hot-reloaded. The scenes are hue-service scene keys
+ * ({@code <groupkey>_<scenekey>}, picked from its catalogue) and the group is a path ({@code rooms/lounge}).
+ * Each value is a whole-value replacement from one event thread, so volatile fields are enough.
+ */
 @Component
-public class HueSceneController {
-    private static final Logger LOGGER = LogManager.getLogger(HueSceneController.class);
+public class LightingSettings {
+    private static final Logger LOGGER = LogManager.getLogger(LightingSettings.class);
 
-    private final HueBridgeClient hueBridgeClient;
+    private volatile String group;
     private volatile String startScene;
     private volatile String stopScene;
 
-    public HueSceneController(
-            HueBridgeClient hueBridgeClient,
+    public LightingSettings(
+            @Value("${hue.group}") String group,
             @Value("${hue.start-scene}") String startScene,
             @Value("${hue.stop-scene}") String stopScene) {
-        this.hueBridgeClient = hueBridgeClient;
+        this.group = group;
         this.startScene = startScene;
         this.stopScene = stopScene;
     }
@@ -31,6 +34,10 @@ public class HueSceneController {
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         Map<String, String> updates = event.getUpdatedProperties();
+        if (updates.containsKey("hue.group")) {
+            this.group = updates.get("hue.group");
+            LOGGER.info("Hot-reloaded hue.group: {}", this.group);
+        }
         if (updates.containsKey("hue.start-scene")) {
             this.startScene = updates.get("hue.start-scene");
             LOGGER.info("Hot-reloaded hue.start-scene: {}", this.startScene);
@@ -41,29 +48,17 @@ public class HueSceneController {
         }
     }
 
-    private Optional<String> setScene(final String sceneId) {
-        return hueBridgeClient.activateScene(sceneId) ? Optional.of(sceneId) : Optional.empty();
+    /** The room or zone CineLight dims, as a path such as {@code rooms/lounge}. */
+    public String getGroup() {
+        return group;
     }
 
-    /**
-     * Activates the start scene. The volatile field is read once, so the id returned is the id activated even if a
-     * hot reload lands mid-call.
-     *
-     * @return the id of the scene activated, or empty if the bridge did not activate it
-     */
-    public Optional<String> startMovieLightScene() {
-        return setScene(startScene);
-    }
-
-    /** As {@link #startMovieLightScene()}, for the stop scene. */
-    public Optional<String> stopMovieLightScene() {
-        return setScene(stopScene);
-    }
-
+    /** The key of the scene recalled when a film starts or resumes. */
     public String getStartScene() {
         return startScene;
     }
 
+    /** The key of the scene recalled when a film pauses or stops. */
     public String getStopScene() {
         return stopScene;
     }

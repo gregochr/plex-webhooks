@@ -5,6 +5,8 @@ const IGNORED = {
   IGNORED_HUE_DISABLED: 'Ignored · Hue off',
   IGNORED_UNSUPPORTED: 'Ignored · not supported',
   IGNORED_UNKNOWN_TYPE: 'Ignored · unknown media type',
+  IGNORED_SKIP_FLAG: 'Ignored · lights skipped',
+  IGNORED_NO_CHANGE: 'Ignored · nothing to change',
 };
 
 /**
@@ -14,6 +16,9 @@ const IGNORED = {
 export function outcomeLabel(outcome, sceneName) {
   if (outcome === 'SCENE_APPLIED') {
     return { text: sceneName ? `→ ${sceneName}` : 'Scene applied', tone: 'applied' };
+  }
+  if (outcome === 'RESTORED') {
+    return { text: 'Fading back to how it was', tone: 'applied' };
   }
   if (outcome === 'FAILED') {
     return { text: 'Failed', tone: 'failed' };

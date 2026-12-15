@@ -1,10 +1,12 @@
 package gregochr.controllers;
 
 import gregochr.commands.PlexCommandConfig;
+import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.commands.PlexOutcome;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.events.NowPlaying;
 import gregochr.services.events.PlaybackEvent;
@@ -34,7 +36,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("Debug Controller Tests")
 public class DebugControllerTest {
 
-    private HueSceneController hueSceneController;
+    private PlaybackLights playbackLights;
     private SseService sseService;
     private ConfigService configService;
     private PlaybackService playbackService;
@@ -42,13 +44,13 @@ public class DebugControllerTest {
 
     @BeforeEach
     public void setUp() {
-        hueSceneController = mock(HueSceneController.class);
+        playbackLights = mock(PlaybackLights.class, invocation -> PlexOutcome.of(PlexOutcome.Kind.FAILED));
         sseService = mock(SseService.class);
         configService = new ConfigService();
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(false, false, false, false, false));
-        playbackService = new PlaybackService(hueSceneController, configService, new PlexCommandConfig(configs),
+        playbackService = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
                 sseService, new PlexPayloadSanitizer(), new PlaybackHistory(), FIXED,
                 Optional.empty());
         debugController = new DebugController(playbackService);
@@ -63,19 +65,21 @@ public class DebugControllerTest {
     @DisplayName("Play triggers the start scene and reports success, the outcome and the event id")
     @Test
     public void testPlayCommand() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
 
         Map<String, Object> result = debugController.triggerCommand("play", "movie", null);
 
         assertEquals(Map.of("command", "play", "type", "movie", "success", true, "outcome", "SCENE_APPLIED",
                 "id", 1_710_504_000_000_000L), result);
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
     @DisplayName("Stop and pause trigger the stop scene")
     @Test
     public void testStopAndPauseCommands() {
-        when(hueSceneController.stopMovieLightScene()).thenReturn(Optional.of("stop-scene"));
+        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown())).thenReturn(PlexOutcome.applied("stop-scene"));
+        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown())).thenReturn(PlexOutcome.applied("stop-scene"));
+        when(playbackLights.handle(PlexEvent.SCROBBLE, Playback.unknown())).thenReturn(PlexOutcome.restored());
 
         assertTrue((Boolean) debugController.triggerCommand("stop", "movie", null).get("success"));
         assertTrue((Boolean) debugController.triggerCommand("pause", "movie", null).get("success"));
@@ -85,16 +89,17 @@ public class DebugControllerTest {
     @DisplayName("Resume triggers the start scene")
     @Test
     public void testResumeCommand() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.RESUME, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
 
         assertTrue((Boolean) debugController.triggerCommand("resume", "movie", null).get("success"));
-        verify(hueSceneController).startMovieLightScene();
+        verify(playbackLights).handle(PlexEvent.RESUME, Playback.unknown());
     }
 
     @DisplayName("The debug event is broadcast as a debug-sourced event with a synthetic payload of Plex's shape")
     @Test
     public void testEventIsBroadcastAsDebug() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
 
         debugController.triggerCommand("play", "movie", null);
 
@@ -150,8 +155,8 @@ public class DebugControllerTest {
         assertEquals("unknown", result.get("command"));
         assertFalse((Boolean) result.get("success"));
         assertEquals("IGNORED_UNSUPPORTED", result.get("outcome"));
-        verify(hueSceneController, never()).startMovieLightScene();
-        verify(hueSceneController, never()).stopMovieLightScene();
+        verify(playbackLights, never()).handle(PlexEvent.PLAY, Playback.unknown());
+        verify(playbackLights, never()).handle(PlexEvent.STOP, Playback.unknown());
     }
 
     @DisplayName("A rule that is off gives success false and IGNORED_RULE_OFF")
@@ -183,13 +188,13 @@ public class DebugControllerTest {
 
         assertFalse((Boolean) result.get("success"));
         assertEquals("IGNORED_HUE_DISABLED", result.get("outcome"));
-        verify(hueSceneController, never()).startMovieLightScene();
+        verify(playbackLights, never()).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
     @DisplayName("A debug event goes through the real pipeline: it is stored and updates now-playing")
     @Test
     public void testDebugEventIsRecorded() {
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown())).thenReturn(PlexOutcome.applied("start-scene"));
 
         debugController.triggerCommand("play", "movie", null);
 

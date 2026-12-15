@@ -54,15 +54,18 @@ Focus on:
 
 ### Deliberate decisions: do NOT report these as bugs without new evidence
 
-- **Trust-all SSL in `hue-java-client`.** Hue bridges on the LAN use self-signed certificates. It is documented in
-  that library's README.
-- **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `HueSceneController`,
+- **Playback events are handled one at a time (`PlaybackLights`).** Each event waits for the previous one's hue-service
+  calls (up to the service's 10 s `Prefer: wait`), so two webhooks can never reorder the session or the lights; the Plex
+  webhook is fire-and-forget, so a slow answer is harmless. A lighting failure is an outcome, never an exception.
+- **hue-service is the only path to the bridge.** CineLight keeps no bridge address, id or key; the Hue TLS decisions
+  are home-control's.
+- **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `LightingSettings`,
   `LocationClient`). Writes are whole-value replacements from one event thread; readers need visibility, not
   atomic compound updates.
 - **`real-api` tests excluded from the build**, run weekly instead. A provider's data changing must not break PRs.
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
-- **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only inside `hue-java-client`.** Checkstyle bans
+- **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans
   `com.fasterxml.jackson.databind`/`.core` imports (the shared `com.fasterxml.jackson.annotation` is fine).
   Jackson 3 silently ignores Jackson 2's `@JsonDeserialize`, so a Jackson 2 import is a defect, not a style nit.
 - **Playback events are dropped, not queued, while the database is not ready (D2).** The in-memory ring still has

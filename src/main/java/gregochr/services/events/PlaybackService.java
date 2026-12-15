@@ -3,7 +3,7 @@ package gregochr.services.events;
 import gregochr.commands.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexOutcome;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.plex.dto.PlexMetadataDto;
 import gregochr.services.plex.dto.PlexPayloadDto;
@@ -36,7 +36,7 @@ public class PlaybackService {
 
     private static final PlexMetadataDto NO_METADATA = new PlexMetadataDto(null, 0, null);
 
-    private final HueSceneController hueSceneController;
+    private final PlaybackLights playbackLights;
     private final ConfigService configService;
     private final PlexCommandConfig plexCommandConfig;
     private final SseService sseService;
@@ -48,10 +48,10 @@ public class PlaybackService {
     private long nextId = 1;
     private volatile NowPlaying nowPlaying = NowPlaying.idle();
 
-    public PlaybackService(HueSceneController hueSceneController, ConfigService configService,
+    public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
             PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
             PlaybackHistory history, Clock clock, Optional<PlaybackHistoryWriter> writer) {
-        this.hueSceneController = hueSceneController;
+        this.playbackLights = playbackLights;
         this.configService = configService;
         this.plexCommandConfig = plexCommandConfig;
         this.sseService = sseService;
@@ -136,7 +136,7 @@ public class PlaybackService {
 
     private PlexOutcome runCommand(PlexCommand command) {
         try {
-            return command.run(hueSceneController, configService, plexCommandConfig);
+            return command.run(playbackLights, configService, plexCommandConfig);
         } catch (RuntimeException e) {
             LOGGER.warn("[ Plex command {} failed: {} ]", command, e.getMessage());
             return PlexOutcome.of(PlexOutcome.Kind.FAILED);

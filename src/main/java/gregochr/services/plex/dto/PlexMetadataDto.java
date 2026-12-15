@@ -12,13 +12,20 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param parentIndex      the season number for an episode
  * @param index            the episode number
  * @param year             the release year
+ * @param ratingKey        the item's stable id, which Plex sends as a string; null when absent
+ * @param viewOffset       the playback position in milliseconds; null when absent
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PlexMetadataDto(String title, int duration, String type, String grandparentTitle,
-        Integer parentIndex, Integer index, Integer year) {
+        Integer parentIndex, Integer index, Integer year, String ratingKey, Long viewOffset) {
 
     public PlexMetadataDto(String title, int duration, String type) {
-        this(title, duration, type, null, null, null, null);
+        this(title, duration, type, null, null, null, null, null, null);
+    }
+
+    public PlexMetadataDto(String title, int duration, String type, String grandparentTitle, Integer parentIndex,
+            Integer index, Integer year) {
+        this(title, duration, type, grandparentTitle, parentIndex, index, year, null, null);
     }
 
     @Override

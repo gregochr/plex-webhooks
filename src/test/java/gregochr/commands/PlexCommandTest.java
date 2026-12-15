@@ -1,12 +1,11 @@
 package gregochr.commands;
 
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,13 +18,13 @@ import static org.mockito.Mockito.when;
 
 public class PlexCommandTest {
 
-    private HueSceneController hueSceneController;
+    private PlaybackLights playbackLights;
     private ConfigService configService;
     private PlexCommandConfig plexCommandConfig;
 
     @BeforeEach
     public void setUp() {
-        hueSceneController = mock(HueSceneController.class);
+        playbackLights = mock(PlaybackLights.class);
         configService = mock(ConfigService.class);
         plexCommandConfig = mock(PlexCommandConfig.class);
     }
@@ -35,12 +34,13 @@ public class PlexCommandTest {
     public void testPlexPlayMovieCommand() {
         PlexCommand plexPlayCommand = new PlexCommand(PlexEvent.PLAY, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexPlayCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).startMovieLightScene();
+        assertTrue(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
     @DisplayName("Test Plex Play TV Show Command")
@@ -51,7 +51,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(hueSceneController, configService, plexCommandConfig));
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("Test Plex Resume Movie Command")
@@ -60,12 +60,13 @@ public class PlexCommandTest {
         PlexCommand plexResumeCommand =
                 new PlexCommand(PlexEvent.RESUME, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.RESUME, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.RESUME, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexResumeCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).startMovieLightScene();
+        assertTrue(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.RESUME, Playback.unknown());
     }
 
     @DisplayName("Test Plex Resume TV Show Command")
@@ -77,7 +78,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.RESUME, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexResumeCommand.execute(hueSceneController, configService, plexCommandConfig));
+        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("Test Plex Stop Movie Command")
@@ -85,12 +86,13 @@ public class PlexCommandTest {
     public void testPlexStopMovieCommand() {
         PlexCommand plexStopCommand = new PlexCommand(PlexEvent.STOP, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(hueSceneController.stopMovieLightScene()).thenReturn(Optional.of("stop-scene"));
+        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("stop-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexStopCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).stopMovieLightScene();
+        assertTrue(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.STOP, Playback.unknown());
     }
 
     @DisplayName("Test Plex Stop TV Show Command")
@@ -101,7 +103,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexStopCommand.execute(hueSceneController, configService, plexCommandConfig));
+        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("Test Plex Pause Movie Command")
@@ -109,12 +111,13 @@ public class PlexCommandTest {
     public void testPlexPauseMovieCommand() {
         PlexCommand plexPauseCommand = new PlexCommand(PlexEvent.PAUSE, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(hueSceneController.stopMovieLightScene()).thenReturn(Optional.of("stop-scene"));
+        when(playbackLights.handle(PlexEvent.PAUSE, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("stop-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PAUSE, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexPauseCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).stopMovieLightScene();
+        assertTrue(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.PAUSE, Playback.unknown());
     }
 
     @DisplayName("Test Plex Pause TV Show Command")
@@ -126,7 +129,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PAUSE, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexPauseCommand.execute(hueSceneController, configService, plexCommandConfig));
+        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("Test Plex Scrobble Movie Command")
@@ -135,12 +138,13 @@ public class PlexCommandTest {
         PlexCommand plexScrobbleCommand =
                 new PlexCommand(PlexEvent.SCROBBLE, "Good Will Hunting", 123, PlexMediaType.MOVIE);
 
-        when(hueSceneController.stopMovieLightScene()).thenReturn(Optional.of("stop-scene"));
+        when(playbackLights.handle(PlexEvent.SCROBBLE, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("stop-scene"));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.SCROBBLE, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexScrobbleCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).stopMovieLightScene();
+        assertTrue(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.SCROBBLE, Playback.unknown());
     }
 
     @DisplayName("Test Plex Scrobble TV Show Command")
@@ -152,7 +156,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.SCROBBLE, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexScrobbleCommand.execute(hueSceneController, configService, plexCommandConfig));
+        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("Test Plex Play Movie Command returns false when command disabled by config")
@@ -163,8 +167,8 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("Test Plex Play Movie Command skips Hue when disabled")
@@ -174,8 +178,8 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("Test Plex Stop Movie Command skips Hue when disabled")
@@ -185,8 +189,8 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexStopCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("Test Plex Pause Movie Command skips Hue when disabled")
@@ -196,8 +200,8 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexPauseCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("Test Plex Resume Movie Command skips Hue when disabled")
@@ -208,8 +212,8 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexResumeCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("toString describes the event, title, duration and media type")
@@ -259,8 +263,8 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand("media.rate", PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
-        assertFalse(command.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController, plexCommandConfig);
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
     @DisplayName("A command with no media type is skipped without consulting the per-type config")
@@ -269,8 +273,8 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, null);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
-        assertFalse(command.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController, plexCommandConfig);
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
     @DisplayName("When Hue integration is off, the per-type config is not consulted")
@@ -279,7 +283,7 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        command.execute(hueSceneController, configService, plexCommandConfig);
+        command.execute(playbackLights, configService, plexCommandConfig);
 
         verifyNoMoreInteractions(plexCommandConfig);
     }
@@ -290,10 +294,11 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(true);
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.empty());
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
-        assertFalse(command.execute(hueSceneController, configService, plexCommandConfig));
-        verify(hueSceneController).startMovieLightScene();
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
     @DisplayName("Test Plex Scrobble Movie Command skips Hue when disabled")
@@ -304,8 +309,8 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexScrobbleCommand.execute(hueSceneController, configService, plexCommandConfig));
-        verifyNoMoreInteractions(hueSceneController);
+        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("run reports SCENE_APPLIED with the scene id the Hue path returned")
@@ -314,10 +319,11 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(true);
-        when(hueSceneController.startMovieLightScene()).thenReturn(Optional.of("start-scene"));
+        when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
+                .thenReturn(PlexOutcome.applied("start-scene"));
 
         assertEquals(PlexOutcome.applied("start-scene"),
-                command.run(hueSceneController, configService, plexCommandConfig));
+                command.run(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("run reports FAILED, with no scene id, when the bridge does not activate the scene")
@@ -326,10 +332,11 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.STOP, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
-        when(hueSceneController.stopMovieLightScene()).thenReturn(Optional.empty());
+        when(playbackLights.handle(PlexEvent.STOP, Playback.unknown()))
+                .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
         assertEquals(PlexOutcome.of(PlexOutcome.Kind.FAILED),
-                command.run(hueSceneController, configService, plexCommandConfig));
+                command.run(playbackLights, configService, plexCommandConfig));
     }
 
     @DisplayName("run reports IGNORED_RULE_OFF when the rule for the event and type is off")
@@ -340,8 +347,8 @@ public class PlexCommandTest {
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.EPISODE)).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_RULE_OFF,
-                command.run(hueSceneController, configService, plexCommandConfig).kind());
-        verifyNoMoreInteractions(hueSceneController);
+                command.run(playbackLights, configService, plexCommandConfig).kind());
+        verifyNoMoreInteractions(playbackLights);
     }
 
     @DisplayName("run reports IGNORED_HUE_DISABLED when Hue integration is off")
@@ -351,7 +358,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_HUE_DISABLED,
-                command.run(hueSceneController, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig).kind());
     }
 
     @DisplayName("run reports IGNORED_UNKNOWN_TYPE, not rule off, for a recognised event with no media type")
@@ -361,8 +368,8 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNKNOWN_TYPE,
-                command.run(hueSceneController, configService, plexCommandConfig).kind());
-        verifyNoMoreInteractions(hueSceneController, plexCommandConfig);
+                command.run(playbackLights, configService, plexCommandConfig).kind());
+        verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
     @DisplayName("run reports IGNORED_UNSUPPORTED for an unrecognised event")
@@ -372,7 +379,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNSUPPORTED,
-                command.run(hueSceneController, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig).kind());
     }
 
     @DisplayName("An unrecognised event is reported unsupported even when Hue integration is off")
@@ -382,8 +389,8 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNSUPPORTED,
-                command.run(hueSceneController, configService, plexCommandConfig).kind());
-        verifyNoMoreInteractions(hueSceneController, plexCommandConfig);
+                command.run(playbackLights, configService, plexCommandConfig).kind());
+        verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
     @DisplayName("PlexOutcome applied carries the scene id; any other outcome carries none and is not applied")

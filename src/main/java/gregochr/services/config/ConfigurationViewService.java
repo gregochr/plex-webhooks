@@ -26,7 +26,7 @@ public class ConfigurationViewService {
 
     public static final long MIN_INTERVAL_MS = 1_000L;
     public static final long MAX_INTERVAL_MS = 86_400_000L;
-    private static final Pattern SCENE_ID_PATTERN = Pattern.compile("[A-Za-z0-9-]{1,64}");
+    private static final Pattern SCENE_ID_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final Pattern INTERVAL_PATTERN = Pattern.compile("\\d{1,18}");
 
     private final PropertiesRepository repository;
@@ -96,7 +96,7 @@ public class ConfigurationViewService {
     }
 
     /**
-     * Checks a Hue scene id: v2 UUIDs and v1 short ids fit {@code [A-Za-z0-9-]{1,64}}, and nothing else
+     * Checks a hue-service scene key ({@code lounge_relax}); letters, digits, hyphen and underscore, and nothing else
      * (in particular no line break) may reach the settings file.
      */
     public boolean isValidSceneId(String sceneId) {

@@ -3,7 +3,7 @@ package gregochr.services.config;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.LightingSettings;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -16,13 +16,13 @@ import java.util.Map;
 @Service
 public class ClientConfigService {
     private final ConfigService configService;
-    private final HueSceneController hueSceneController;
+    private final LightingSettings lightingSettings;
     private final PlexCommandConfig plexCommandConfig;
 
-    public ClientConfigService(ConfigService configService, HueSceneController hueSceneController,
+    public ClientConfigService(ConfigService configService, LightingSettings lightingSettings,
             PlexCommandConfig plexCommandConfig) {
         this.configService = configService;
-        this.hueSceneController = hueSceneController;
+        this.lightingSettings = lightingSettings;
         this.plexCommandConfig = plexCommandConfig;
     }
 
@@ -32,7 +32,7 @@ public class ClientConfigService {
             plexCommands.put(mediaType.getType(), commands(mediaType, plexCommandConfig.getConfig(mediaType)));
         }
         return new ClientConfig(configService.isHueIntegrationEnabled(),
-                new ClientConfig.Scenes(hueSceneController.getStartScene(), hueSceneController.getStopScene()),
+                new ClientConfig.Scenes(lightingSettings.getStartScene(), lightingSettings.getStopScene()),
                 plexCommands);
     }
 

@@ -1,6 +1,7 @@
 package gregochr.controllers.hue;
 
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.homecontrol.BridgeStatus;
+import gregochr.homecontrol.HomeControlHue;
 import gregochr.services.config.ConfigService;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.services.sse.SseService;
@@ -10,16 +11,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -30,11 +31,11 @@ import static org.mockito.Mockito.when;
 @DisplayName("Hue Status Controller Tests")
 public class HueStatusControllerTest {
 
-    private static final String HUB_ID = "001788fffe7107c8";
-    private static final String APP_KEY = "TestApplicationKey1234";
+    private static final String BRIDGE_ID = "0123456789abcdef";
+    private static final String SERVICE_URL = "http://127.0.0.1:8782";
 
     private HueStatusController controller;
-    private HueBridgeClient hueBridgeClient;
+    private HomeControlHue homeControlHue;
     private ConfigService configService;
     private SseService sseService;
     private ScheduledFuture<Object> scheduledFuture;
@@ -42,31 +43,33 @@ public class HueStatusControllerTest {
 
     @BeforeEach
     public void setUp() {
-        hueBridgeClient = mock(HueBridgeClient.class);
+        homeControlHue = mock(HomeControlHue.class);
         configService = mock(ConfigService.class);
         sseService = mock(SseService.class);
         scheduledFuture = TaskSchedulers.future();
         scheduler = TaskSchedulers.returning(scheduledFuture, TaskSchedulers.future());
-        when(hueBridgeClient.getHubId()).thenReturn(HUB_ID);
-        when(hueBridgeClient.getAppKey()).thenReturn(APP_KEY);
-        when(hueBridgeClient.testConnection()).thenReturn(false);
+        when(homeControlHue.baseUrl()).thenReturn(SERVICE_URL);
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.of(new BridgeStatus(false, BRIDGE_ID, false)));
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
-        controller = new HueStatusController(hueBridgeClient, configService, sseService, 30000, scheduler, FIXED);
-        // hubAddress is field-injected with @Value, which a plain unit test does not process
-        ReflectionTestUtils.setField(controller, "hubAddress", "192.168.1.100");
+        controller = new HueStatusController(homeControlHue, configService, sseService, 30000, scheduler, FIXED);
+    }
+
+    private static Map<String, Object> status(String hubId, boolean keySet, boolean enabled, boolean connected) {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("hubAddress", SERVICE_URL);
+        status.put("hubId", hubId);
+        status.put("applicationKeySet", keySet);
+        status.put("integrationEnabled", enabled);
+        status.put("connected", connected);
+        status.put("timestamp", "2024-03-15T12:00:00Z");
+        return status;
     }
 
     private static Map<String, Object> status(boolean keySet, boolean enabled, boolean connected) {
-        return Map.of(
-                "hubAddress", "192.168.1.100",
-                "hubId", HUB_ID,
-                "applicationKeySet", keySet,
-                "integrationEnabled", enabled,
-                "connected", connected,
-                "timestamp", "2024-03-15T12:00:00Z");
+        return status(BRIDGE_ID, keySet, enabled, connected);
     }
 
-    @DisplayName("getStatus reports every field, with the clock's timestamp")
+    @DisplayName("getStatus reports every field, with hue-service's address and the clock's timestamp")
     @Test
     public void testGetStatusReturnsAllFields() {
         assertEquals(status(true, true, false), controller.getStatus());
@@ -80,67 +83,53 @@ public class HueStatusControllerTest {
         assertEquals(status(true, false, false), controller.getStatus());
     }
 
-    @DisplayName("getStatus reports connected true when the bridge answers")
+    @DisplayName("getStatus reports connected true when hue-service says the bridge is online")
     @Test
     public void testGetStatusConnected() {
-        when(hueBridgeClient.testConnection()).thenReturn(true);
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.of(new BridgeStatus(true, BRIDGE_ID, false)));
 
         assertEquals(status(true, true, true), controller.getStatus());
     }
 
-    @DisplayName("getStatus never contains the application key value")
+    @DisplayName("getStatus reports the application key as not set while the bridge rejects hue-service's key")
     @Test
-    public void testGetStatusNeverContainsKeyValue() {
-        Map<String, Object> status = controller.getStatus();
-
-        assertFalse(status.containsKey("applicationKey"));
-        assertFalse(status.containsValue(APP_KEY));
-    }
-
-    @DisplayName("getStatus reports the application key as not set when the key is blank")
-    @Test
-    public void testGetStatusKeyBlank() {
-        when(hueBridgeClient.getAppKey()).thenReturn(" ");
+    public void testGetStatusKeyRejected() {
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.of(new BridgeStatus(false, BRIDGE_ID, true)));
 
         assertEquals(status(false, true, false), controller.getStatus());
     }
 
-    @DisplayName("getStatus reports the application key as not set when the key is empty")
+    @DisplayName("getStatus reports not connected and no hub id when hue-service cannot be read")
     @Test
-    public void testGetStatusKeyEmpty() {
-        when(hueBridgeClient.getAppKey()).thenReturn("");
+    public void testGetStatusUnreadable() {
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.empty());
 
-        assertEquals(status(false, true, false), controller.getStatus());
+        assertEquals(status(null, true, true, false), controller.getStatus());
     }
 
-    @DisplayName("getStatus reports the application key as not set when the key is null")
+    @DisplayName("testConnectionEndpoint returns the hub id and connected false when the bridge is offline")
     @Test
-    public void testGetStatusKeyNull() {
-        when(hueBridgeClient.getAppKey()).thenReturn(null);
-
-        assertEquals(status(false, true, false), controller.getStatus());
+    public void testConnectionEndpointOffline() {
+        assertEquals(Map.of("connected", false, "hubId", BRIDGE_ID), controller.testConnectionEndpoint());
     }
 
-    @DisplayName("getStatus reports the application key as set when it is a single character")
+    @DisplayName("testConnectionEndpoint returns the hub id and connected true when the bridge is online")
     @Test
-    public void testGetStatusKeySingleCharacter() {
-        when(hueBridgeClient.getAppKey()).thenReturn("k");
+    public void testConnectionEndpointOnline() {
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.of(new BridgeStatus(true, BRIDGE_ID, false)));
 
-        assertEquals(status(true, true, false), controller.getStatus());
+        assertEquals(Map.of("connected", true, "hubId", BRIDGE_ID), controller.testConnectionEndpoint());
     }
 
-    @DisplayName("testConnectionEndpoint returns the hub id and connected false when unreachable")
+    @DisplayName("testConnectionEndpoint returns connected false and no hub id when hue-service cannot be read")
     @Test
-    public void testConnectionEndpointUnreachable() {
-        assertEquals(Map.of("connected", false, "hubId", HUB_ID), controller.testConnectionEndpoint());
-    }
+    public void testConnectionEndpointUnreadable() {
+        when(homeControlHue.bridgeStatus()).thenReturn(Optional.empty());
 
-    @DisplayName("testConnectionEndpoint returns the hub id and connected true when reachable")
-    @Test
-    public void testConnectionEndpointReachable() {
-        when(hueBridgeClient.testConnection()).thenReturn(true);
-
-        assertEquals(Map.of("connected", true, "hubId", HUB_ID), controller.testConnectionEndpoint());
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("connected", false);
+        expected.put("hubId", null);
+        assertEquals(expected, controller.testConnectionEndpoint());
     }
 
     @DisplayName("broadcastStatus broadcasts the status when a client is connected")
@@ -153,7 +142,7 @@ public class HueStatusControllerTest {
         verify(sseService).broadcastHueStatus(status(true, true, false));
     }
 
-    @DisplayName("broadcastStatus does not call the bridge or broadcast when no client is connected")
+    @DisplayName("broadcastStatus does not call hue-service or broadcast when no client is connected")
     @Test
     public void testBroadcastStatusNoClients() {
         when(sseService.getClientCount()).thenReturn(0);
@@ -162,7 +151,7 @@ public class HueStatusControllerTest {
 
         verify(sseService).getClientCount();
         verifyNoMoreInteractions(sseService);
-        verify(hueBridgeClient, never()).testConnection();
+        verify(homeControlHue, never()).bridgeStatus();
     }
 
     @DisplayName("init schedules the status broadcast at the configured interval, first run one interval from now")

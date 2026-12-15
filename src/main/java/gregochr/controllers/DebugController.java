@@ -52,7 +52,8 @@ public class DebugController {
                 new PlexMetadataDto(eventTitle, 0, type), new PlexPlayerDto(PLAYER_NAME));
         PlaybackEvent event = playbackService.process(plexCommand, payload, syntheticPayload(payload), "debug");
 
-        return Map.of("command", command, "type", type, "success", event.outcome() == PlexOutcome.Kind.SCENE_APPLIED,
+        return Map.of("command", command, "type", type, "success", event.outcome() == PlexOutcome.Kind.SCENE_APPLIED
+                || event.outcome() == PlexOutcome.Kind.RESTORED,
                 "outcome", event.outcome().name(), "id", event.id());
     }
 

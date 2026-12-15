@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "hue.application-key=SECRET-CANARY-1234",
         "app.admin.password=ADMIN-CANARY-5678",
-        "hue.hub-address=10.20.30.40"
+        "hue.service-url=http://10.20.30.40:8782"
 })
 @AutoConfigureMockMvc
 public class PublicConfigSecretsTest {
@@ -60,8 +60,8 @@ public class PublicConfigSecretsTest {
     public void testSectionsShowCredentialAsSet() throws Exception {
         mockMvc.perform(get("/api/config/sections"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sections[*].items[?(@.key == 'hue.application-key')].set").value(true))
-                .andExpect(jsonPath("$.sections[*].items[?(@.key == 'hue.application-key')].value").isEmpty());
+                .andExpect(jsonPath("$.sections[*].items[?(@.key == 'app.admin.password')].set").value(true))
+                .andExpect(jsonPath("$.sections[*].items[?(@.key == 'app.admin.password')].value").isEmpty());
     }
 
     @DisplayName("Unauthenticated GET /api/config, the scene catalog and the playback views carry no credential")
@@ -82,7 +82,7 @@ public class PublicConfigSecretsTest {
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hueIntegrationEnabled").value(true))
-                .andExpect(jsonPath("$.scenes.start").value("04a673ca-d640-4bbb-bd94-7368434a0f94"))
+                .andExpect(jsonPath("$.scenes.start").value("lounge_film"))
                 .andExpect(jsonPath("$.plexCommands.movie['plex.movie-play-enabled']").value(true))
                 .andExpect(jsonPath("$.plexCommands.track['plex.track-play-enabled']").value(false));
     }

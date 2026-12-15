@@ -5,8 +5,7 @@ import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.controllers.ConfigController;
 import gregochr.controllers.ConfigSectionsController;
-import gregochr.controllers.hue.HueSceneController;
-import gregochr.hue.client.HueBridgeClient;
+import gregochr.lights.LightingSettings;
 import gregochr.services.sse.SseService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,11 +47,11 @@ public class ConfigFreshReadsTest {
                 .withProperty("hue.start-scene", "old-start");
         PropertiesRepository repository = new PropertiesRepository(env, new FileSystemResource(file));
         // The live listeners behind GET /api/config, fed by the same event a real save publishes.
-        HueSceneController hueSceneController = new HueSceneController(mock(HueBridgeClient.class), "old-start", "");
+        LightingSettings lightingSettings = new LightingSettings("rooms/lounge", "old-start", "");
         PlexCommandConfig plexCommandConfig = new PlexCommandConfig(Map.of(PlexMediaType.MOVIE,
                 new PlexMediaTypeConfig(false, false, true, false, false)));
         ApplicationEventPublisher publisher = event -> {
-            hueSceneController.onPropertiesUpdated((PropertiesUpdatedEvent) event);
+            lightingSettings.onPropertiesUpdated((PropertiesUpdatedEvent) event);
             plexCommandConfig.onPropertiesUpdated((PropertiesUpdatedEvent) event);
         };
         ConfigurationViewService viewService = new ConfigurationViewService(repository,
@@ -60,7 +59,7 @@ public class ConfigFreshReadsTest {
         ConfigService configService = new ConfigService();
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new ConfigController(configService, mock(SseService.class), viewService,
-                        new ClientConfigService(configService, hueSceneController, plexCommandConfig)),
+                        new ClientConfigService(configService, lightingSettings, plexCommandConfig)),
                 new ConfigSectionsController(new ConfigSectionsService(viewService, false))).build();
     }
 

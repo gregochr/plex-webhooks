@@ -7,6 +7,9 @@ describe('outcomeLabel', () => {
     ['IGNORED_HUE_DISABLED', 'Ignored · Hue off', 'ignored'],
     ['IGNORED_UNSUPPORTED', 'Ignored · not supported', 'ignored'],
     ['IGNORED_UNKNOWN_TYPE', 'Ignored · unknown media type', 'ignored'],
+    ['IGNORED_SKIP_FLAG', 'Ignored · lights skipped', 'ignored'],
+    ['IGNORED_NO_CHANGE', 'Ignored · nothing to change', 'ignored'],
+    ['RESTORED', 'Fading back to how it was', 'applied'],
     ['FAILED', 'Failed', 'failed'],
   ])('%s reads "%s"', (kind, text, tone) => {
     expect(outcomeLabel(kind, null)).toEqual({ text, tone });

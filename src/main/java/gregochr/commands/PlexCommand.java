@@ -1,6 +1,7 @@
 package gregochr.commands;
 
-import gregochr.controllers.hue.HueSceneController;
+import gregochr.lights.Playback;
+import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -13,13 +14,28 @@ public class PlexCommand {
     private final String title;
     private final int duration;
     private final PlexMediaType mediaType;
+    private final Playback playback;
+    private final boolean skipLights;
 
     public PlexCommand(PlexEvent plexEvent, String title, int duration, PlexMediaType mediaType) {
+        this(plexEvent, title, duration, mediaType, Playback.unknown(), false);
+    }
+
+    /**
+     * A command for a recognised event.
+     *
+     * @param playback   the item id, position and length the event carries
+     * @param skipLights true when the playback asked for no dimming ("Dim the lights" off)
+     */
+    public PlexCommand(PlexEvent plexEvent, String title, int duration, PlexMediaType mediaType, Playback playback,
+            boolean skipLights) {
         this.plexEvent = plexEvent;
         this.event = plexEvent.getEvent();
         this.title = title;
         this.duration = duration;
         this.mediaType = mediaType;
+        this.playback = playback;
+        this.skipLights = skipLights;
     }
 
     public PlexCommand(String unknownEvent, PlexMediaType mediaType) {
@@ -28,6 +44,8 @@ public class PlexCommand {
         this.title = "";
         this.duration = 0;
         this.mediaType = mediaType;
+        this.playback = Playback.unknown();
+        this.skipLights = false;
     }
 
     public String getEvent() {
@@ -58,17 +76,17 @@ public class PlexCommand {
     }
 
     /** Legacy form of {@link #run}: true only when a scene was activated. */
-    public boolean execute(HueSceneController hueSceneController, ConfigService configService,
+    public boolean execute(PlaybackLights lights, ConfigService configService,
             PlexCommandConfig plexCommandConfig) {
-        return run(hueSceneController, configService, plexCommandConfig).isApplied();
+        return run(lights, configService, plexCommandConfig).isApplied();
     }
 
     /**
      * Runs the command and reports what happened. The checks run in order: an unsupported event first (it never
      * touches the lights whatever the Hue switch says), then Hue disabled, an unknown media type, the per-type rule,
-     * and finally the scene change itself.
+     * the playback's skip flag, and finally the lights themselves.
      */
-    public PlexOutcome run(HueSceneController hueSceneController, ConfigService configService,
+    public PlexOutcome run(PlaybackLights lights, ConfigService configService,
             PlexCommandConfig plexCommandConfig) {
         if (plexEvent == null) {
             LOGGER.debug("[ Ignoring unrecognized Plex event: {} ]", this);
@@ -90,9 +108,12 @@ public class PlexCommand {
             return PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
         }
 
+        if (skipLights) {
+            LOGGER.info("[ Plex {} command skipped: the playback asked for no dimming ]", plexEvent.name());
+            return PlexOutcome.of(PlexOutcome.Kind.IGNORED_SKIP_FLAG);
+        }
+
         LOGGER.info("[ Executing Plex {} Command: {} ]", plexEvent.name(), this);
-        return plexEvent.execute(hueSceneController)
-                .map(PlexOutcome::applied)
-                .orElseGet(() -> PlexOutcome.of(PlexOutcome.Kind.FAILED));
+        return lights.handle(plexEvent, playback);
     }
 }

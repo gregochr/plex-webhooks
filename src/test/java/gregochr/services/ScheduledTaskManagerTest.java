@@ -3,6 +3,7 @@ package gregochr.services;
 import gregochr.services.config.PropertiesUpdatedEvent;
 import gregochr.support.TaskSchedulers;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,6 +19,7 @@ import java.util.concurrent.ScheduledFuture;
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -151,6 +153,21 @@ public class ScheduledTaskManagerTest {
         verify(first, never()).cancel(false);
         verify(scheduler).scheduleAtFixedRate(eq(task), eq(FIRST_RUN_30S), eq(Duration.ofSeconds(30)));
         verifyNoMoreInteractions(scheduler);
+    }
+
+    @DisplayName("An update with no value for this task's key is ignored without even a warning")
+    @Test
+    public void updateWithoutKeyIsSilent() {
+        Logger logger = mock(Logger.class);
+        TaskScheduler scheduler = TaskSchedulers.returning(TaskSchedulers.future());
+        ScheduledTaskManager manager = new ScheduledTaskManager(scheduler, FIXED, 30000, KEY, "heartbeat", task,
+                logger);
+        manager.start();
+
+        manager.onPropertiesUpdated(update("hue.status-interval", "60000"));
+
+        verify(logger).info("Scheduled {} at interval: {} ms", "heartbeat", 30000L);
+        verifyNoMoreInteractions(logger);
     }
 
     @DisplayName("An invalid interval is ignored: no exception, the schedule is kept and nothing is rescheduled")

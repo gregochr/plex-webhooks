@@ -398,4 +398,50 @@ public class PlaybackHistoryWriterTest {
             threaded.close();
         }
     }
+
+    @DisplayName("An idle writer thread stores nothing when its wait times out, as close ends it")
+    @Test
+    public void idleThreadStoresNothing() {
+        PlaybackHistoryWriter threaded = new PlaybackHistoryWriter(repository, clock, 10, Duration.ofSeconds(5),
+                System::nanoTime);
+        threaded.markReady();
+        threaded.start();
+        try {
+            Thread writerThread = threaded.workerThread();
+            threaded.offer(event(3));
+            await().atMost(10, SECONDS).until(() -> ids(repository.inserted).equals(List.of(3L)));
+            await().atMost(10, SECONDS).until(() -> writerThread.getState() == Thread.State.TIMED_WAITING);
+
+            threaded.close();
+
+            assertFalse(writerThread.isAlive());
+            assertEquals(List.of(3L), ids(repository.inserted));
+            assertEquals(List.of(), log.warnings());
+        } finally {
+            threaded.close();
+        }
+    }
+
+    @DisplayName("A missing table found after another thread already cleared ready is an ordinary failure")
+    @Test
+    public void missingTableAfterReadyWasCleared() {
+        AtomicInteger handled = new AtomicInteger();
+        PlaybackHistoryWriter racing = new PlaybackHistoryWriter(new FakePlaybackEventRepository() {
+            @Override
+            public void insert(PlaybackEvent event) {
+                writer.markNotReady();
+                throw tableMissing();
+            }
+        }, clock, 2, Duration.ofSeconds(5), () -> 0);
+        racing.markReady();
+        writer = racing;
+        racing.onSchemaMissing(handled::incrementAndGet);
+        racing.offer(event(1));
+
+        racing.drainOnce();
+
+        assertEquals(0, handled.get());
+        assertEquals(List.of("Playback event not saved: the insert failed with BadSqlGrammarException "
+                + "(0 similar warnings suppressed since the last)"), log.warnings());
+    }
 }

@@ -179,4 +179,21 @@ public class EventQueueTest {
             assertEquals(0, log.warnings().size());
         }
     }
+
+    @DisplayName("The application's worker thread is a daemon, so it never keeps the JVM alive")
+    @Test
+    public void workerThreadIsADaemon() throws InterruptedException {
+        EventQueue queue = new EventQueue();
+        List<Boolean> daemon = java.util.Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch done = new CountDownLatch(1);
+        assertTrue(queue.offer(() -> {
+            daemon.add(Thread.currentThread().isDaemon());
+            done.countDown();
+        }));
+
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        queue.destroy();
+
+        assertEquals(List.of(true), daemon);
+    }
 }

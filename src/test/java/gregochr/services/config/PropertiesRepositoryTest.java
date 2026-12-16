@@ -371,6 +371,56 @@ public class PropertiesRepositoryTest {
         assertThrows(IllegalArgumentException.class, () -> repository.saveProperties(updates, file));
     }
 
+    @DisplayName("saveProperties refuses a null key with an IllegalArgumentException, not a NullPointerException")
+    @Test
+    public void testSavePropertiesRejectsNullKey(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("test.properties");
+        Files.write(file, List.of("a=1"));
+        Map<String, String> updates = new LinkedHashMap<>();
+        updates.put(null, "x");
+
+        assertThrows(IllegalArgumentException.class, () -> repository.saveProperties(updates, file));
+    }
+
+    @DisplayName("saveProperties refuses a value that starts with a line break")
+    @ParameterizedTest
+    @ValueSource(strings = {"\nx", "\rx", "\n", "\r"})
+    public void testSavePropertiesRejectsLeadingLineBreak(String badValue, @TempDir Path tempDir)
+            throws IOException {
+        Path file = tempDir.resolve("test.properties");
+        Files.write(file, List.of("a=1"));
+        byte[] before = Files.readAllBytes(file);
+
+        assertThrows(IllegalArgumentException.class, () -> repository.saveProperties(Map.of("a", badValue), file));
+
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @DisplayName("saveProperties appends more new keys than the file has lines")
+    @Test
+    public void testSavePropertiesAppendsMoreKeysThanLines(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("test.properties");
+        Files.write(file, List.of("a=1"));
+        Map<String, String> updates = new LinkedHashMap<>();
+        updates.put("b", "2");
+        updates.put("c", "3");
+        updates.put("d", "4");
+
+        repository.saveProperties(updates, file);
+
+        assertEquals(List.of("a=1", "b=2", "c=3", "d=4"), Files.readAllLines(file));
+    }
+
+    @DisplayName("saveProperties saves into an empty file")
+    @Test
+    public void testSavePropertiesIntoEmptyFile(@TempDir Path tempDir) throws IOException {
+        Path file = Files.createFile(tempDir.resolve("test.properties"));
+
+        repository.saveProperties(Map.of("a", "1", "b", "2"), file);
+
+        assertEquals(2, Files.readAllLines(file).size());
+    }
+
     @DisplayName("saveProperties raises an IOException when the file does not exist")
     @Test
     public void testSavePropertiesMissingFile(@TempDir Path tempDir) {

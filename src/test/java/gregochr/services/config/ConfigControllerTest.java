@@ -22,6 +22,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Config Controller Tests")
@@ -335,5 +336,44 @@ public class ConfigControllerTest {
 
         assertEquals(400, response.getStatusCode().value());
         verify(configurationViewService, never()).saveProperties(Map.of());
+    }
+
+    @DisplayName("PUT hue-scene returns 400 for a valid key with an invalid scene id, saving and broadcasting nothing")
+    @Test
+    public void testSaveHueSceneInvalidSceneId() throws Exception {
+        when(configurationViewService.isValidSceneKey("hue.start-scene")).thenReturn(true);
+        when(configurationViewService.isValidSceneId("bad id")).thenReturn(false);
+
+        ResponseEntity<Map<String, String>> response =
+                controller.saveHueScene(Map.of("key", "hue.start-scene", "sceneId", "bad id"));
+
+        assertEquals(400, response.getStatusCode().value());
+        verify(configurationViewService, never()).saveProperties(Map.of("hue.start-scene", "bad id"));
+        verifyNoInteractions(sseService);
+    }
+
+    @DisplayName("PUT hue-scene with no key is refused without asking the service to validate anything")
+    @Test
+    public void testSaveHueSceneMissingKeyAsksNothing() throws Exception {
+        controller.saveHueScene(Map.of("sceneId", "abc"));
+
+        verifyNoInteractions(configurationViewService);
+    }
+
+    @DisplayName("PUT hue-scene with no scene id is refused without asking the service to validate anything")
+    @Test
+    public void testSaveHueSceneMissingSceneIdAsksNothing() throws Exception {
+        controller.saveHueScene(Map.of("key", "hue.start-scene"));
+
+        verifyNoInteractions(configurationViewService);
+    }
+
+    @DisplayName("PUT hue-scene validates the scene id only after the key is accepted")
+    @Test
+    public void testSaveHueSceneInvalidKeyDoesNotValidateSceneId() throws Exception {
+        controller.saveHueScene(Map.of("key", "hue.nope", "sceneId", "abc"));
+
+        verify(configurationViewService).isValidSceneKey("hue.nope");
+        verify(configurationViewService, never()).isValidSceneId("abc");
     }
 }

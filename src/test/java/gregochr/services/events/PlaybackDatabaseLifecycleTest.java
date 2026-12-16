@@ -375,4 +375,61 @@ public class PlaybackDatabaseLifecycleTest {
         assertEquals(List.of(), calls);
         assertEquals(List.of(), scheduledTasks);
     }
+
+    @DisplayName("A restart during the migration of a lifecycle with no listeners still stops the run from ending "
+            + "the new schedule")
+    @Test
+    public void restartDuringMigrationWithNoListenersKeepsTheSchedule() {
+        List<PlaybackDatabaseLifecycle> holder = new ArrayList<>();
+        PlaybackDatabaseLifecycle empty = new PlaybackDatabaseLifecycle(() -> holder.get(0).restartMigration(),
+                List.of(), scheduler, clock);
+        holder.add(empty);
+        empty.start();
+
+        runMigrationTask();
+
+        assertEquals(2, futures.size());
+        verify(futures.get(1), never()).cancel(false);
+    }
+
+    @DisplayName("A restart during the migration leaves the migration to run again on the next run")
+    @Test
+    public void restartDuringMigrationDoesNotMarkItMigrated() {
+        AtomicInteger runs = new AtomicInteger();
+        List<PlaybackDatabaseLifecycle> holder = new ArrayList<>();
+        PlaybackDatabaseLifecycle restarting = new PlaybackDatabaseLifecycle(() -> {
+            calls.add("migrate");
+            if (runs.incrementAndGet() == 1) {
+                holder.get(0).restartMigration();
+            }
+        }, List.of(playback, settings), scheduler, clock);
+        holder.add(restarting);
+        restarting.start();
+
+        runMigrationTask();
+        runMigrationTask();
+
+        assertEquals(List.of("migrate", "migrate", "playback", "settings"), calls);
+    }
+
+    @DisplayName("A missing table reported by a run that a restart has overtaken does not give up")
+    @Test
+    public void missingTableFromAnOvertakenRunDoesNotGiveUp() {
+        playback.failure = missingTable();
+        playback.duringRun = () -> playback.restartMigration.run();
+        lifecycle.start();
+
+        runMigrationTask();
+
+        assertEquals(List.of(), log.errors());
+        assertEquals(2, futures.size());
+        verify(futures.get(1), never()).cancel(false);
+
+        playback.failure = null;
+        playback.duringRun = () -> { };
+        runMigrationTask();
+
+        assertEquals(List.of("migrate", "playback", "migrate", "playback", "settings"), calls);
+        assertEquals(List.of(), log.errors());
+    }
 }

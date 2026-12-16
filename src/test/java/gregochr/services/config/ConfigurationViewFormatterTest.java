@@ -349,4 +349,19 @@ public class ConfigurationViewFormatterTest {
     public void testFormatDisplayValueUnparseableNumber() {
         assertEquals("abc", formatter.formatDisplayValue("abc", "number"));
     }
+
+    @DisplayName("Label skips empty words from doubled or leading separators")
+    @Test
+    public void testFormatLabelSkipsEmptyWords() {
+        assertEquals("Hub Address", formatter.formatLabel("hue.hub--address"));
+        assertEquals("Hub Address", formatter.formatLabel("hue.-hub-address"));
+        assertEquals("B", formatter.formatLabel("a..b"));
+    }
+
+    @DisplayName("formatDisplayValue leaves a numeric-looking value alone unless its type is number")
+    @Test
+    public void testFormatDisplayValueOnlyFormatsNumberType() {
+        assertEquals("10000", formatter.formatDisplayValue("10000", "text"));
+        assertEquals("1234.5", formatter.formatDisplayValue("1234.5", "boolean"));
+    }
 }

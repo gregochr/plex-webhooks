@@ -267,6 +267,39 @@ public class HomeControlHueTest {
         assertEquals(List.of(), pauses);
     }
 
+    @DisplayName("A Retry-After of zero seconds retries at once, not after the default")
+    @Test
+    public void retryAfterZero() {
+        retryAfter = "0";
+        scripted(problem(429, "queue-full"), new Answer(200, "application/json", "{}"));
+
+        fastClient(url()).recallScene("lounge_film", 10_000);
+
+        assertEquals(List.of(0L), pauses);
+    }
+
+    @DisplayName("A queue-full on a status other than 429, and a stale on one other than 409, are not retried")
+    @Test
+    public void problemAndStatusMustMatch() {
+        scripted(problem(409, "queue-full"));
+        assertEquals(HueResult.failure(409, "queue-full", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(problem(503, "queue-full"));
+        assertEquals(HueResult.failure(503, "queue-full", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(problem(429, "stale"));
+        assertEquals(HueResult.failure(429, "stale", null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(new Answer(409, "application/json", "{}"));
+        assertEquals(HueResult.failure(409, null, null), fastClient(url()).recallScene("lounge_film", 1));
+
+        scripted(new Answer(429, "application/json", "{}"));
+        assertEquals(HueResult.failure(429, null, null), fastClient(url()).recallScene("lounge_film", 1));
+
+        assertEquals(5, seen.size());
+        assertEquals(List.of(), pauses);
+    }
+
     @DisplayName("An interrupted pause gives up on the retry, keeps the first answer and keeps the interrupt")
     @Test
     public void interruptedRetry() {

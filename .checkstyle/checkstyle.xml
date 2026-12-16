@@ -35,7 +35,8 @@
     </module>
 
     <!-- Test sources are exempt from the missing-javadoc checks only (every other check still runs on them), as in
-         home-control. maven-checkstyle-plugin exposes the resolved path of suppressionsLocation as this property. -->
+         home-control. maven-checkstyle-plugin exposes the resolved path of suppressionsLocation as this property.
+         Owner-approved 2026-12-16: test code is exempt from the Javadoc rule. -->
     <module name="SuppressionFilter">
         <property name="file" value="${checkstyle.suppressions.file}"/>
     </module>

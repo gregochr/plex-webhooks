@@ -5,6 +5,7 @@
 
 <suppressions>
     <!-- Test sources are exempt from the missing-javadoc checks (MissingJavadocType and MissingJavadocMethod) only,
-         as in home-control. The "checks" value is a regex matched against the check name. -->
+         as in home-control. The "checks" value is a regex matched against the check name.
+         Owner-approved 2026-12-16: test code is exempt from the Javadoc rule. -->
     <suppress checks="MissingJavadoc" files="[\\/]src[\\/]test[\\/]"/>
 </suppressions>

@@ -1,6 +1,7 @@
 package gregochr.services.config;
 
 import gregochr.services.config.view.ConfigSectionsService;
+import gregochr.services.config.view.ClientConfig;
 import gregochr.services.config.view.ClientConfigService;
 import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.controllers.ConfigController;
@@ -21,10 +22,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,9 +55,12 @@ public class ConfigInjectionTest {
         PropertiesRepository repository = new PropertiesRepository(env, new FileSystemResource(file));
         ConfigurationViewService viewService = new ConfigurationViewService(repository,
                 new ConfigurationViewFormatter(), mock(ApplicationEventPublisher.class));
+        ClientConfigService clientConfigService = mock(ClientConfigService.class);
+        when(clientConfigService.snapshot()).thenReturn(new ClientConfig(true, new ClientConfig.Scenes("", ""),
+                Map.of(), new ClientConfig.Daylight(false, "", "", "", "", "off", null, null)));
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new ConfigController(mock(ConfigService.class), mock(SseService.class), viewService,
-                        mock(ClientConfigService.class)),
+                        clientConfigService),
                 new ConfigSectionsController(new ConfigSectionsService(viewService, false))).build();
     }
 

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { apiGet, apiWrite } from '../api/http';
 import { SCENE_KEYS, sceneSlot } from '../lib/scenes';
 import { toggleEvent, toggleGroup } from '../lib/rules';
@@ -7,10 +7,8 @@ import { toggleEvent, toggleGroup } from '../lib/rules';
  * The admin writes of the dashboard, all optimistic: the config is updated at once, and put back if the
  * server refuses or the sign-in dialog is cancelled. `failed` is true after such a rollback until the next write.
  */
-export function useConfigActions({ config, scenes, dispatch, configGeneration }) {
+export function useConfigActions({ config, scenes, dispatch }) {
   const [failed, setFailed] = useState(false);
-  const savesInFlight = useRef(0);
-  const refreshSeq = useRef(0);
 
   const commit = useCallback(
     async (optimistic, path, body) => {
@@ -85,46 +83,33 @@ export function useConfigActions({ config, scenes, dispatch, configGeneration })
 
   /**
    * Saves the daylight gate's settings. Not optimistic: the server checks them, and its answer (the new config,
-   * with the gate's state and today's sun) replaces the config, unless another config from the server arrived while
-   * the request was out (the reducer drops it then: that one is newer, or is this very save's own event). Rejects when it refuses or the sign-in is cancelled.
+   * with the gate's state and today's sun) is applied if it is newer than the config shown (the reducer decides:
+   * this save's own event may already have brought it). Rejects when it refuses or the sign-in is cancelled.
    */
   const saveDaylight = useCallback(
     async (body) => {
-      const generation = configGeneration;
-      savesInFlight.current += 1;
-      try {
-        const saved = await apiWrite('/api/config/daylight', { body });
-        dispatch({ type: 'config', data: saved, generation });
-        return saved;
-      } finally {
-        savesInFlight.current -= 1;
-      }
+      const saved = await apiWrite('/api/config/daylight', { body });
+      dispatch({ type: 'config', data: saved });
+      return saved;
     },
-    [dispatch, configGeneration]
+    [dispatch]
   );
 
   /**
    * Re-reads the daylight report (state, today's sun, whether it is light now), which goes stale as the day
-   * moves on. Only the `daylight` block is taken, and the reducer drops the answer if a config from the server
-   * (an event, or a save's answer) arrived since the request was sent, or a later request was applied first.
-   * Nothing is fetched while a save is in flight. A failed fetch changes nothing.
+   * moves on. Only the `daylight` block is taken, and the reducer applies it only if its revision is newer than
+   * the report shown. A failed fetch changes nothing.
    */
   const refreshDaylight = useCallback(async () => {
-    if (savesInFlight.current > 0) {
-      return;
-    }
-    refreshSeq.current += 1;
-    const seq = refreshSeq.current;
-    let fresh;
     try {
-      fresh = await apiGet('/api/config');
+      const fresh = await apiGet('/api/config');
+      if (fresh?.daylight && fresh.revision) {
+        dispatch({ type: 'daylight', daylight: fresh.daylight, revision: fresh.revision });
+      }
     } catch {
-      return;
+      // A failed fetch changes nothing; the next refresh tries again.
     }
-    if (fresh?.daylight) {
-      dispatch({ type: 'daylight', daylight: fresh.daylight, generation: configGeneration, seq });
-    }
-  }, [dispatch, configGeneration]);
+  }, [dispatch]);
 
   /** Flips a phrase of a media type's rule; the write carries the type's full map. */
   const toggleRule = useCallback(

@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -46,6 +46,12 @@ public class ConfigControllerTest {
             Map.of("movie", Map.of("plex.movie-play-enabled", true)),
             new ClientConfig.Daylight(false, "", "", "", "", "off", null, null));
 
+    /** The configuration is as expected, and carries a revision. */
+    private static void assertUnstampedEquals(ClientConfig expected, ClientConfig actual) {
+        assertNotNull(actual.revision());
+        assertEquals(expected, actual.withRevision(null));
+    }
+
     @BeforeEach
     public void setUp() {
         configService = mock(ConfigService.class);
@@ -60,7 +66,7 @@ public class ConfigControllerTest {
     @DisplayName("Get config returns the shared client configuration snapshot")
     @Test
     public void testGetConfigReturnsSnapshot() {
-        assertSame(SNAPSHOT, controller.getConfig());
+        assertUnstampedEquals(SNAPSHOT, controller.getConfig());
     }
 
     @DisplayName("Set hue enabled to true updates the service and returns the snapshot")
@@ -69,7 +75,7 @@ public class ConfigControllerTest {
         ClientConfig result = controller.setHueEnabled(Map.of("enabled", true));
 
         verify(configService).setHueIntegrationEnabled(true);
-        assertSame(SNAPSHOT, result);
+        assertUnstampedEquals(SNAPSHOT, result);
     }
 
     @DisplayName("Set hue enabled to false updates the service")
@@ -96,7 +102,8 @@ public class ConfigControllerTest {
         InOrder order = inOrder(configService, clientConfigService, sseService);
         order.verify(configService).setHueIntegrationEnabled(true);
         order.verify(clientConfigService).snapshot();
-        order.verify(sseService).broadcastConfig(SNAPSHOT);
+        order.verify(sseService).broadcastConfig(clientConfigCaptor.capture());
+        assertUnstampedEquals(SNAPSHOT, clientConfigCaptor.getValue());
     }
 
     @DisplayName("Saving plex commands broadcasts the config snapshot after saving")
@@ -108,7 +115,8 @@ public class ConfigControllerTest {
 
         InOrder order = inOrder(configurationViewService, sseService);
         order.verify(configurationViewService).saveProperties(Map.of("plex.movie-play-enabled", "true"));
-        order.verify(sseService).broadcastConfig(SNAPSHOT);
+        order.verify(sseService).broadcastConfig(clientConfigCaptor.capture());
+        assertUnstampedEquals(SNAPSHOT, clientConfigCaptor.getValue());
     }
 
     @DisplayName("An unknown media type broadcasts nothing")
@@ -131,7 +139,8 @@ public class ConfigControllerTest {
 
         InOrder order = inOrder(configurationViewService, sseService);
         order.verify(configurationViewService).saveProperties(Map.of("hue.start-scene", "abc"));
-        order.verify(sseService).broadcastConfig(SNAPSHOT);
+        order.verify(sseService).broadcastConfig(clientConfigCaptor.capture());
+        assertUnstampedEquals(SNAPSHOT, clientConfigCaptor.getValue());
     }
 
     @DisplayName("A rejected hue scene save broadcasts nothing")
@@ -390,12 +399,13 @@ public class ConfigControllerTest {
                 new ConfigController.DaylightRequest(true, "10.5", "-20.5", "30", "Asia/Tokyo"));
 
         assertEquals(200, response.getStatusCode().value());
-        assertSame(SNAPSHOT, response.getBody());
+        assertUnstampedEquals(SNAPSHOT, (ClientConfig) response.getBody());
         InOrder order = inOrder(configurationViewService, sseService);
         order.verify(configurationViewService).saveProperties(Map.of("daylight.enabled", "true",
                 "daylight.latitude", "10.5", "daylight.longitude", "-20.5", "daylight.offset-minutes", "30",
                 "daylight.zone", "Asia/Tokyo"));
-        order.verify(sseService).broadcastConfig(SNAPSHOT);
+        order.verify(sseService).broadcastConfig(clientConfigCaptor.capture());
+        assertUnstampedEquals(SNAPSHOT, clientConfigCaptor.getValue());
         verifyNoMoreInteractions(configurationViewService);
     }
 

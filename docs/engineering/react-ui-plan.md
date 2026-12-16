@@ -112,6 +112,14 @@ direction: **3a desktop / 3b mobile**, one responsive page.
 `{hueIntegrationEnabled, scenes: {start, stop}, plexCommands: {type → map}}`, and `GET /api/config` returns the
 same shape (still credential-free; assert it in a test).
 
+**Config revision.** Every configuration the server hands out (`GET /api/config`, the answer to a config-returning
+save, every `config` event) also carries `revision: {bootId, seq}`. `ConfigController` numbers each snapshot under the
+same lock as the change and the queuing of its event: `bootId` is random per server run, `seq` rises by one per
+snapshot (reads included, so a later read of the sun's position is later). A dashboard applies a configuration only
+if its `bootId` differs from the one shown (the server restarted) or its `seq` is greater; an equal or older one is
+dropped. A daylight refresh (a `GET`) replaces only the daylight block and moves a separate daylight revision, so a
+whole configuration it overtook still brings the rest.
+
 **Tests (PR 1).** Every outcome branch (including the reordered unsupported check and the unknown-type case),
 `PlexPayloadSanitizer`, `PlaybackHistory` (cap, newest first, non-media excluded; concurrency via a latch and an
 executor, **no `Thread.sleep`**, per `test-standards.md`), the `NowPlaying` state machine (scrobble leaves state,

@@ -18,6 +18,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * REST endpoints under {@code /api/config}: read the dashboard configuration and change the Hue switch,
@@ -38,6 +40,9 @@ public class ConfigController {
      * this lock.
      */
     private final Object changeOrder = new Object();
+    /** Made at startup: a client that sees it change knows the server restarted and {@code seq} began again. */
+    private final String bootId = UUID.randomUUID().toString();
+    private final AtomicLong seq = new AtomicLong();
 
     /** A change to the configuration, made under {@link #changeOrder}. */
     @FunctionalInterface
@@ -65,7 +70,9 @@ public class ConfigController {
     /** The dashboard configuration; the same shape the {@code config} SSE event carries. Credential-free. */
     @GetMapping
     public ClientConfig getConfig() {
-        return clientConfigService.snapshot();
+        synchronized (changeOrder) {
+            return stampedSnapshot();
+        }
     }
 
     /**
@@ -91,9 +98,19 @@ public class ConfigController {
         }
     }
 
+    /**
+     * A snapshot of the configuration, numbered. Every configuration the server hands out (this endpoint's answer,
+     * every save's answer, every {@code config} event) is stamped here, one number per snapshot under
+     * {@link #changeOrder}, so a dashboard that gets two of them, through whichever channel and in whatever order,
+     * can tell which is newer. Only under {@link #changeOrder}.
+     */
+    private ClientConfig stampedSnapshot() {
+        return clientConfigService.snapshot().withRevision(new ClientConfig.Revision(bootId, seq.incrementAndGet()));
+    }
+
     /** Only under {@link #changeOrder}. */
     private ClientConfig snapshotAndBroadcast() {
-        ClientConfig config = clientConfigService.snapshot();
+        ClientConfig config = stampedSnapshot();
         sseService.broadcastConfig(config);
         return config;
     }

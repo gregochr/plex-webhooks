@@ -115,8 +115,7 @@ describe('reducer', () => {
       const refreshed = reducer(pending(), {
         type: 'daylight',
         daylight: fresh,
-        generation: 0,
-        seq: 1,
+        revision: { bootId: 'b', seq: 1 },
       });
       expect(refreshed.config.v).toBe('local');
 
@@ -130,10 +129,13 @@ describe('reducer', () => {
       state = reducer(state, {
         type: 'daylight',
         daylight: { state: 'on', sun: null },
-        generation: 0,
-        seq: 1,
+        revision: { bootId: 'b', seq: 1 },
       });
-      state = reducer(state, { type: 'daylight', daylight: fresh, generation: 0, seq: 2 });
+      state = reducer(state, {
+        type: 'daylight',
+        daylight: fresh,
+        revision: { bootId: 'b', seq: 2 },
+      });
 
       expect(reducer(state, { type: 'config-rollback', optimistic, previous }).config).toEqual({
         v: 'server',
@@ -145,10 +147,9 @@ describe('reducer', () => {
       const refreshed = reducer(pending(), {
         type: 'daylight',
         daylight: fresh,
-        generation: 0,
-        seq: 1,
+        revision: { bootId: 'b', seq: 1 },
       });
-      const server = { v: 'other dashboard', daylight: fresh };
+      const server = { v: 'other dashboard', daylight: fresh, revision: { bootId: 'b', seq: 2 } };
       const newer = reducer(refreshed, { type: 'config', data: server });
 
       expect(reducer(newer, { type: 'config-rollback', optimistic, previous })).toBe(newer);
@@ -211,8 +212,7 @@ describe('reducer daylight refresh', () => {
     const after = reducer(state, {
       type: 'daylight',
       daylight: { state: 'on' },
-      generation: 0,
-      seq: 1,
+      revision: { bootId: 'b', seq: 1 },
     });
 
     expect(after.config).toEqual({ v: 1, daylight: { state: 'on' } });
@@ -221,161 +221,196 @@ describe('reducer daylight refresh', () => {
 
   it('does nothing before the config has loaded', () => {
     expect(
-      reducer(initialState, { type: 'daylight', daylight: { state: 'on' }, generation: 0, seq: 1 })
+      reducer(initialState, {
+        type: 'daylight',
+        daylight: { state: 'on' },
+        revision: { bootId: 'b', seq: 1 },
+      })
     ).toBe(initialState);
   });
 });
 
-describe('reducer daylight refresh ordering', () => {
-  const old = { state: 'on', sun: { daylightNow: false } };
-  const newer = { state: 'on', sun: { daylightNow: true } };
-  const start = () => ({ ...initialState, config: { v: 1, daylight: old } });
-  const refresh = (state, daylight, generation, seq = 1) =>
-    reducer(state, { type: 'daylight', daylight, generation, seq });
-
-  it('applies a refresh when no config has arrived since it was sent', () => {
-    const state = start();
-
-    expect(refresh(state, newer, state.configGeneration).config.daylight).toBe(newer);
+describe('reducer config revisions', () => {
+  const rev = (seq, bootId = 'b1') => ({ bootId, seq });
+  const day = (label) => ({ state: 'on', sun: { label } });
+  const cfg = (seq, v, label = 'd', bootId = 'b1') => ({
+    v,
+    daylight: day(label),
+    revision: rev(seq, bootId),
   });
-
-  it('counts each config from the server: an event, a seeded config and a save answer', () => {
-    let state = start();
-    state = reducer(state, { type: 'seed', data: { config: { v: 2, daylight: old } } });
-    expect(state.configGeneration).toBe(1);
-    state = reducer(state, { type: 'config', data: { v: 3, daylight: old } });
-    expect(state.configGeneration).toBe(2);
-    state = reducer(state, { type: 'config', data: { v: 4, daylight: old } });
-    expect(state.configGeneration).toBe(3);
+  const shown = (seq = 5) => ({
+    ...initialState,
+    config: cfg(seq, 'shown', 'shown-day'),
+    revision: rev(seq),
+    daylightRevision: rev(seq),
   });
+  const sse = (state, data) => reducer(state, { type: 'config', data });
+  const refresh = (state, seq, label, bootId = 'b1') =>
+    reducer(state, { type: 'daylight', daylight: day(label), revision: rev(seq, bootId) });
 
-  it('does not count a seeded config that a live one already replaced (it was not applied)', () => {
-    const live = reducer(start(), { type: 'config', data: { v: 2, daylight: newer } });
+  it('applies a newer config and takes its revision', () => {
+    const after = sse(shown(), cfg(6, 'newer'));
 
-    const after = reducer(live, { type: 'seed', data: { config: { v: 'stale', daylight: old } } });
-
-    expect(after.config.v).toBe(2);
-    expect(after.configGeneration).toBe(1);
-  });
-
-  it('does not count a seed of something else, or a local write or rollback', () => {
-    let state = reducer(start(), { type: 'seed', data: { scenes: [] } });
-    state = reducer(state, { type: 'config-local', config: { v: 'local', daylight: old } });
-    state = reducer(state, {
-      type: 'config-rollback',
-      optimistic: state.config,
-      previous: { v: 1, daylight: old },
-    });
-
-    expect(state.configGeneration).toBe(0);
-  });
-
-  it.each([
-    ['an SSE config', { type: 'config', data: { v: 2, daylight: newer } }],
-    ['a seeded config', { type: 'seed', data: { config: { v: 2, daylight: newer } } }],
-    ['a save answer', { type: 'config', data: { v: 2, daylight: newer }, generation: 0 }],
-  ])('drops a refresh sent before %s arrived, keeping the newer values', (_, arrival) => {
-    const sent = start().configGeneration;
-    const arrived = reducer(start(), arrival);
-
-    const after = refresh(arrived, old, sent);
-
-    expect(after).toBe(arrived);
-    expect(after.config.daylight).toBe(newer);
-  });
-
-  it('applies a refresh sent after that config arrived', () => {
-    const arrived = reducer(start(), { type: 'config', data: { v: 2, daylight: old } });
-
-    expect(refresh(arrived, newer, arrived.configGeneration).config.daylight).toBe(newer);
-  });
-
-  it('keeps the later request when two answers land out of order', () => {
-    const state = start();
-    const second = refresh(state, newer, 0, 2);
-
-    const after = refresh(second, old, 0, 1);
-
-    expect(after).toBe(second);
-    expect(after.config.daylight).toBe(newer);
-    expect(after.daylightSeq).toBe(2);
-  });
-
-  it('applies a request once: the same sequence number again is dropped', () => {
-    const first = refresh(start(), newer, 0, 1);
-
-    expect(refresh(first, old, 0, 1)).toBe(first);
-  });
-
-  it('applies the earlier request when it lands first, and then the later one', () => {
-    const first = refresh(start(), old, 0, 1);
-    const both = refresh(first, newer, 0, 2);
-
-    expect(first.daylightSeq).toBe(1);
-    expect(both.config.daylight).toBe(newer);
-  });
-
-  it('does not count an applied refresh as a config from the server', () => {
-    expect(refresh(start(), newer, 0).configGeneration).toBe(0);
-  });
-});
-
-describe('reducer save answers', () => {
-  const mine = { v: 'mine', daylight: { state: 'on', sun: null } };
-  const theirs = { v: 'theirs', daylight: { state: 'on', sun: { daylightNow: true } } };
-  const start = () => ({ ...initialState, config: { v: 'before' } });
-  const answer = (state, data, generation) => reducer(state, { type: 'config', data, generation });
-
-  it('applies an answer when no config arrived while the save was out, and counts it', () => {
-    const state = start();
-
-    const after = answer(state, mine, state.configGeneration);
-
-    expect(after.config).toBe(mine);
-    expect(after.configGeneration).toBe(1);
+    expect(after.config.v).toBe('newer');
+    expect(after.revision).toEqual(rev(6));
+    expect(after.daylightRevision).toEqual(rev(6));
     expect(after.live.config).toBe(true);
   });
 
-  it('drops an answer when an SSE config arrived while the save was out', () => {
-    const sent = start().configGeneration;
-    const arrived = reducer(start(), { type: 'config', data: theirs });
+  it('drops an older SSE config after a newer save answer, keeping the answer (the dispatcher case)', () => {
+    const answered = sse(shown(), cfg(8, 'save answer', 'answer-day'));
 
-    const after = answer(arrived, mine, sent);
+    const after = sse(answered, cfg(7, 'older event', 'event-day'));
 
-    expect(after).toBe(arrived);
-    expect(after.config).toBe(theirs);
-    expect(after.configGeneration).toBe(1);
+    expect(after).toBe(answered);
+    expect(after.config.v).toBe('save answer');
   });
 
-  it('drops an answer when a seeded config arrived while the save was out', () => {
-    const sent = start().configGeneration;
-    const arrived = reducer(start(), { type: 'seed', data: { config: theirs } });
+  it('applies a newer SSE config after an older save answer', () => {
+    const answered = sse(shown(), cfg(6, 'save answer'));
 
-    expect(answer(arrived, mine, sent).config).toBe(theirs);
+    expect(sse(answered, cfg(7, 'newer event')).config.v).toBe('newer event');
   });
 
-  it('drops an answer that a previous answer overtook, and applies one sent after it', () => {
-    const first = answer(start(), mine, 0);
+  it('drops a config with the same revision, so each config is applied once', () => {
+    const state = shown();
 
-    expect(answer(first, theirs, 0)).toBe(first);
-    expect(answer(first, theirs, first.configGeneration).config).toBe(theirs);
+    expect(sse(state, cfg(5, 'again'))).toBe(state);
   });
 
-  it('always applies an event, which carries no generation', () => {
-    const state = { ...start(), configGeneration: 7 };
+  it('adopts a config of another boot id even with a lower seq (the server restarted)', () => {
+    const restarted = sse(shown(40), cfg(1, 'after restart', 'd', 'b2'));
 
-    expect(reducer(state, { type: 'config', data: theirs }).config).toBe(theirs);
+    expect(restarted.config.v).toBe('after restart');
+    expect(restarted.revision).toEqual(rev(1, 'b2'));
+    expect(sse(restarted, cfg(2, 'next', 'd', 'b2')).config.v).toBe('next');
+    expect(sse(restarted, cfg(39, 'from before', 'd', 'b1')).config.v).toBe('from before');
   });
 
-  it('clears a pending write when its answer is applied, and keeps it when the answer is dropped', () => {
-    const written = reducer(start(), { type: 'config-local', config: { v: 'local' } });
-    const dropped = answer(
-      reducer(written, { type: 'daylight', daylight: {}, generation: 99, seq: 1 }),
-      mine,
-      99
+  it('drops a config that carries no revision once a revision is held', () => {
+    const state = shown();
+
+    expect(sse(state, { v: 'unnumbered', daylight: day('x') })).toBe(state);
+  });
+
+  it('takes a config that carries no revision while none is held, and holds no revision then', () => {
+    const after = sse({ ...initialState }, { v: 'unnumbered', daylight: day('x') });
+
+    expect(after.config.v).toBe('unnumbered');
+    expect(after.revision).toBeNull();
+  });
+
+  it('applies a seeded config only if it is newer than what is shown', () => {
+    const live = sse(shown(), cfg(9, 'live'));
+
+    expect(reducer(live, { type: 'seed', data: { config: cfg(8, 'seeded older') } }).config).toBe(
+      live.config
     );
+    expect(
+      reducer(live, { type: 'seed', data: { config: cfg(10, 'seeded newer') } }).config.v
+    ).toBe('seeded newer');
+  });
 
-    expect(dropped.pendingWrite).toEqual({ v: 'local' });
-    expect(answer(written, mine, 0).pendingWrite).toBeNull();
+  it('takes a seeded config with a newer revision even where a live event had set one', () => {
+    const live = sse({ ...initialState }, { v: 'unnumbered live' });
+
+    const after = reducer(live, { type: 'seed', data: { config: cfg(3, 'seeded') } });
+
+    expect(after.config.v).toBe('seeded');
+    expect(after.revision).toEqual(rev(3));
+  });
+
+  it('keeps the live rule for a seeded config that carries no revision while none is held', () => {
+    const live = sse({ ...initialState }, { v: 'live' });
+
+    expect(reducer(live, { type: 'seed', data: { config: { v: 'seeded' } } }).config).toBe(
+      live.config
+    );
+    expect(
+      reducer(live, { type: 'seed', data: { config: { v: 'forced' } }, force: true }).config.v
+    ).toBe('forced');
+  });
+
+  it('drops a seeded config that carries no revision once a revision is held, even a forced one', () => {
+    const state = shown();
+
+    expect(reducer(state, { type: 'seed', data: { config: { v: 'seeded' } } }).config).toBe(
+      state.config
+    );
+    expect(
+      reducer(state, { type: 'seed', data: { config: { v: 'forced' } }, force: true }).config
+    ).toBe(state.config);
+  });
+
+  it('drops a daylight refresh that carries no revision once one is held', () => {
+    const state = shown();
+
+    expect(reducer(state, { type: 'daylight', daylight: day('x') })).toBe(state);
+  });
+
+  it('applies a daylight refresh only if its revision is newer than the report shown', () => {
+    const state = shown();
+
+    expect(refresh(state, 6, 'fresh').config.daylight).toEqual(day('fresh'));
+    expect(refresh(state, 4, 'older')).toBe(state);
+    expect(refresh(state, 5, 'same')).toBe(state);
+  });
+
+  it('drops a refresh older than a whole config that arrived after it was sent', () => {
+    const answered = sse(shown(), cfg(8, 'answer', 'answer-day'));
+
+    const after = refresh(answered, 7, 'older refresh');
+
+    expect(after).toBe(answered);
+    expect(after.config.daylight).toEqual(day('answer-day'));
+  });
+
+  it('replaces only the daylight block, moves only the report revision, and leaves a pending write', () => {
+    const written = reducer(shown(), {
+      type: 'config-local',
+      config: { ...shown().config, v: 'local' },
+    });
+
+    const after = refresh(written, 7, 'fresh');
+
+    expect(after.config.v).toBe('local');
+    expect(after.revision).toEqual(rev(5));
+    expect(after.daylightRevision).toEqual(rev(7));
+    expect(after.pendingWrite).toBe(written.pendingWrite);
+  });
+
+  it('does not lose a whole config that a refresh overtook: the rest is taken, the newer report kept', () => {
+    const refreshed = refresh(shown(), 7, 'refresh-day');
+
+    const after = sse(refreshed, cfg(6, 'matrix change', 'event-day'));
+
+    expect(after.config.v).toBe('matrix change');
+    expect(after.config.daylight).toEqual(day('refresh-day'));
+    expect(after.revision).toEqual(rev(6));
+    expect(after.daylightRevision).toEqual(rev(7));
+  });
+
+  it('takes the daylight block of a whole config newer than the refresh', () => {
+    const after = sse(refresh(shown(), 7, 'refresh-day'), cfg(8, 'newest', 'event-day'));
+
+    expect(after.config.daylight).toEqual(day('event-day'));
+    expect(after.daylightRevision).toEqual(rev(8));
+  });
+
+  it('adopts a refresh of another boot id even with a lower seq', () => {
+    expect(refresh(shown(40), 1, 'after restart', 'b2').config.daylight).toEqual(
+      day('after restart')
+    );
+  });
+
+  it('does nothing with a refresh before the config has loaded', () => {
+    expect(refresh(initialState, 1, 'x')).toBe(initialState);
+  });
+
+  it('clears a pending write when a newer config is applied, and keeps it when one is dropped', () => {
+    const written = reducer(shown(), { type: 'config-local', config: { v: 'local' } });
+
+    expect(sse(written, cfg(6, 'newer')).pendingWrite).toBeNull();
+    expect(sse(written, cfg(5, 'same')).pendingWrite).toEqual({ v: 'local' });
   });
 });

@@ -109,7 +109,7 @@ public class ClientConfigServiceTest {
                 + "\"plex.photo-stop-enabled\":false,\"plex.photo-pause-enabled\":false,"
                 + "\"plex.photo-scrobble-enabled\":false}},"
                 + "\"daylight\":{\"enabled\":false,\"latitude\":\"\",\"longitude\":\"\",\"offsetMinutes\":\"\","
-                + "\"zone\":\"\",\"state\":\"off\",\"problem\":null,\"sun\":null}}",
+                + "\"zone\":\"\",\"state\":\"off\",\"problem\":null,\"sun\":null},\"revision\":null}",
                 json(service.snapshot()));
     }
 

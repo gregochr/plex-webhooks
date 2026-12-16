@@ -110,6 +110,14 @@ Focus on:
   the other config writes (HTTP Basic, no CSRF token, stateless). The dashboard's sun times come from
   `DaylightGate.report()`, the same code and fail-open as the gate, not a second calculation. The keys stay out of
   `SensitiveKeys` (coordinates are accepted on the LAN dashboard and in the settings mirror).
+- **Config carries a server revision; clients apply only newer.** Every configuration the server hands out
+  (`GET /api/config`, a save's answer, each `config` SSE event) carries `revision: {bootId, seq}`, taken in
+  `ConfigController` under the lock that also covers the change and the queuing of its event (events are then sent
+  in that order by one dispatcher in `SseService`). The dashboard's reducer applies a configuration only if its
+  `bootId` differs (the server restarted) or its `seq` is greater, whichever channel it came by. Client-side counting
+  cannot order two channels, so do not reintroduce it. A daylight refresh replaces only the daylight block and keeps
+  its own revision, so a whole config it overtook still brings the rest. `pendingWrite` (the optimistic-write
+  rollback token) is separate: it is about optimistic writes, not ordering.
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
 - **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans

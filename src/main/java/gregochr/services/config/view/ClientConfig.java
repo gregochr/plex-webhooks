@@ -11,9 +11,38 @@ import java.util.Map;
  * @param plexCommands          for each media type, the per-event switches keyed as in {@code application.properties}
  *                              (for example {@code plex.movie-play-enabled})
  * @param daylight              the daylight gate's saved settings and how it is behaving now
+ * @param revision              which snapshot this is, so a dashboard applies only a newer one than it shows; null
+ *                              until the controller stamps it
  */
 public record ClientConfig(boolean hueIntegrationEnabled, Scenes scenes,
-        Map<String, Map<String, Boolean>> plexCommands, Daylight daylight) {
+        Map<String, Map<String, Boolean>> plexCommands, Daylight daylight, Revision revision) {
+
+    /** A configuration not yet stamped with a revision. */
+    public ClientConfig(boolean hueIntegrationEnabled, Scenes scenes, Map<String, Map<String, Boolean>> plexCommands,
+            Daylight daylight) {
+        this(hueIntegrationEnabled, scenes, plexCommands, daylight, null);
+    }
+
+    /**
+     * The same configuration, stamped.
+     *
+     * @param stamp the revision to carry
+     * @return the stamped copy
+     */
+    public ClientConfig withRevision(Revision stamp) {
+        return new ClientConfig(hueIntegrationEnabled, scenes, plexCommands, daylight, stamp);
+    }
+
+    /**
+     * The order a snapshot was taken in. {@code bootId} is made when the server starts and {@code seq} counts up
+     * from there, so a larger {@code seq} of the same {@code bootId} is a later snapshot, and another {@code bootId}
+     * means the server restarted.
+     *
+     * @param bootId random id of this server run
+     * @param seq    snapshot number within this run
+     */
+    public record Revision(String bootId, long seq) {
+    }
 
     /** The scene ids (Hue UUIDs, not credentials). */
     public record Scenes(String start, String stop) {

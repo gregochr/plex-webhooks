@@ -7,3 +7,5 @@ Whether the gate is on or off, a value is saved only if it is made of the charac
 The Daylight section re-reads the gate's report every minute and when the tab is shown again, so "Daylight now" and the sun times stay right on a dashboard left open across sunrise, sunset or midnight. Only the report is refreshed: a draft being edited is kept, and nothing is fetched or applied while a save is in flight.
 
 Config changes are now ordered end to end: the change, the snapshot of it and the queuing of its `config` event happen under one lock, and one dispatcher thread sends the events, so dashboards receive them in the order the changes were made (and a slow dashboard no longer holds up the request that made a change).
+
+Every configuration the server hands out (`GET /api/config`, a save's answer, each `config` event) now carries a `revision` (`bootId` and `seq`), numbered under the same lock as the change. The dashboard applies a configuration only if it is newer than the one shown (another `bootId` means the server restarted), so an older event can no longer replace a newer save answer, whatever order they arrive in.

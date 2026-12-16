@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/http';
 import { daylightOff, daylightOn } from '../test/fixtures';
@@ -219,6 +219,49 @@ describe('DaylightSettings', () => {
     expect(screen.getByLabelText('Latitude')).toHaveValue('11');
     expect(save()).toBeEnabled();
     expect(screen.queryByText('x')).not.toBeInTheDocument();
+  });
+
+  it('styles a success as a note and a failure as a problem', async () => {
+    const { user } = setup(daylightOn);
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+    expect(await screen.findByRole('status')).toHaveClass('save-note');
+    expect(screen.getByRole('status')).not.toHaveClass('is-problem');
+  });
+
+  it('styles a failed save as a problem', async () => {
+    const { user } = setup(daylightOn, vi.fn().mockRejectedValue(new Error('no')));
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+    expect(await screen.findByRole('status')).toHaveClass('is-problem');
+  });
+
+  it('Discard also clears a refusal and its message', async () => {
+    const refusal = new ApiError(400, { field: 'daylight.zone', message: 'zone refused' });
+    const { user } = setup(daylightOn, vi.fn().mockRejectedValue(refusal));
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+    await screen.findByText('zone refused');
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(screen.queryByText('zone refused')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Tokyo');
+  });
+
+  it('submits without a page navigation', async () => {
+    const { user } = setup(daylightOn);
+    await type(user, 'Latitude', '11');
+    const form = screen.getByLabelText('Latitude').closest('form');
+    const submitted = fireEvent.submit(form);
+    expect(submitted).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+  });
+
+  it('does not count spaces around a saved value as a change', () => {
+    setup({ ...daylightOn, latitude: ' 10.5 ' });
+    expect(save()).toBeDisabled();
   });
 
   it('follows a saved block that arrives or changes, until something is typed', () => {

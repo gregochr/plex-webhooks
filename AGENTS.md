@@ -105,7 +105,7 @@ Focus on:
 - **The daylight settings are edited through their own endpoint, `PUT /api/config/daylight`, never through
   `PUT /api/config/properties`.** One class, `DaylightRules`, says what is valid and is used by both the gate's reader
   and the save, so they cannot disagree; the generic endpoint's whitelist stays the interval keys so it cannot skip
-  those checks. Off is always saveable, on needs valid values (otherwise `400` naming the field, never the value),
+  those checks. Every value must be made only of the characters its setting needs, on or off (a decimal number, digits, a zone id of `A-Za-z0-9/_+-` up to 64 long; `PropertiesRepository` writes values verbatim and does not escape a backslash, so a trailing one would join the next line on reload), otherwise `400` naming the field, never the value. Off needs no more than that (blank is fine, no range checks); on also needs values in range,
   and all five keys go in one `saveProperties` so the live reload sees them together. It has the same protection as
   the other config writes (HTTP Basic, no CSRF token, stateless). The dashboard's sun times come from
   `DaylightGate.report()`, the same code and fail-open as the gate, not a second calculation. The keys stay out of

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/http';
 import { daylightOff, daylightOn } from '../test/fixtures';
@@ -21,6 +21,23 @@ const type = async (user, label, text) => {
 };
 
 describe('DaylightSettings', () => {
+  it('gives each field its units, keyboard mode and width', () => {
+    setup();
+    const lat = screen.getByLabelText('Latitude');
+    expect(lat).toHaveAttribute('inputmode', 'decimal');
+    expect(screen.getByLabelText('Longitude')).toHaveAttribute('inputmode', 'decimal');
+    expect(screen.getByLabelText('Offset')).toHaveAttribute('inputmode', 'numeric');
+    expect(screen.getByLabelText('Time zone')).toHaveAttribute('inputmode', 'text');
+    expect(screen.getAllByText('°')).toHaveLength(2);
+    expect(screen.getByText('min')).toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveClass('setting-input-wide');
+    expect(lat).not.toHaveClass('setting-input-wide');
+    expect(lat).not.toHaveAttribute('placeholder');
+    expect(
+      screen.getByLabelText('Time zone').closest('li').querySelectorAll('.setting-unit')
+    ).toHaveLength(0);
+  });
+
   it('shows the saved values, with the gate off and nothing to save', () => {
     setup();
     expect(
@@ -248,6 +265,104 @@ describe('DaylightSettings', () => {
     expect(screen.queryByText('zone refused')).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Tokyo');
+  });
+
+  it('switching the gate off drops what the server refused, so Save works again', async () => {
+    const refusal = new ApiError(400, {
+      field: 'daylight.zone',
+      message: 'daylight.zone is not a time zone',
+    });
+    const onSave = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValue({});
+    const { user } = setup(daylightOn, onSave);
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+    await screen.findByText('daylight.zone is not a time zone');
+    expect(save()).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+
+    expect(screen.queryByText('daylight.zone is not a time zone')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveAttribute('aria-invalid', 'false');
+    expect(save()).toBeEnabled();
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false, zone: 'Mars/Olympus' })
+    );
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
+  });
+
+  it('editing another field keeps a refusal, but switching off clears them all', async () => {
+    const refusal = new ApiError(400, { field: 'daylight.zone', message: 'zone refused' });
+    const { user } = setup(daylightOn, vi.fn().mockRejectedValue(refusal));
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+    await screen.findByText('zone refused');
+
+    await type(user, 'Offset', '15');
+    expect(screen.getByText('zone refused')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+
+    expect(screen.queryByText('zone refused')).not.toBeInTheDocument();
+  });
+
+  it('switching the gate back on does not clear a refusal', async () => {
+    const refusal = new ApiError(400, { field: 'daylight.zone', message: 'zone refused' });
+    const { user } = setup({ ...daylightOn, enabled: false }, vi.fn().mockRejectedValue(refusal));
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+    await screen.findByText('zone refused');
+
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+
+    expect(screen.getByText('zone refused')).toBeInTheDocument();
+  });
+
+  it('locks the form while a save is in flight: no edit, no second save, and nothing is discarded', async () => {
+    let finish;
+    const onSave = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { user } = setup(daylightOn, onSave);
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Leave play and resume/ })).toBeDisabled();
+    ['Latitude', 'Longitude', 'Offset', 'Time zone'].forEach((label) =>
+      expect(screen.getByLabelText(label)).toBeDisabled()
+    );
+    await user.type(screen.getByLabelText('Longitude'), '9');
+    expect(screen.getByLabelText('Longitude')).toHaveValue('-20.5');
+    const form = screen.getByLabelText('Latitude').closest('form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish({}));
+
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Latitude')).toBeEnabled();
+    expect(save()).toBeDisabled();
+  });
+
+  it('unlocks after a failed save too, keeping what was typed, and can save again', async () => {
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('no')).mockResolvedValue({});
+    const { user } = setup(daylightOn, onSave);
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+    await screen.findByText('The daylight settings were not saved.');
+
+    expect(screen.getByLabelText('Latitude')).toBeEnabled();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('11');
+    await user.click(save());
+
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
   });
 
   it('submits without a page navigation', async () => {

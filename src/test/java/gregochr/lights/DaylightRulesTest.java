@@ -142,6 +142,70 @@ class DaylightRulesTest {
         }
     }
 
+    private static final String[] TEXT_KEYS = {"daylight.latitude", "daylight.longitude", "daylight.offset-minutes",
+        "daylight.zone"};
+
+    private static Map<String, String> good(Boolean enabled, int field, String value) {
+        String[] fields = {"10.5", "20.5", "30", "UTC"};
+        fields[field] = value;
+        return DaylightRules.checkedUpdates(enabled, fields[0], fields[1], fields[2], fields[3]);
+    }
+
+    @DisplayName("Characters the properties syntax reads as more than a value are refused in every field, on or off: "
+            + "a trailing or embedded backslash, = : # ! and a space inside")
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"4\\", "\\", "4\\5", "4=5", "4:5", "4#5", "4!5", "4 5", "4é5", "4;5", "4,5"})
+    void formatIsStrictOnAndOff(String value) {
+        for (Boolean enabled : new Boolean[] {true, false}) {
+            for (int field = 0; field < TEXT_KEYS.length; field++) {
+                int index = field;
+                DaylightRules.Invalid invalid = assertThrows(DaylightRules.Invalid.class,
+                        () -> good(enabled, index, value), TEXT_KEYS[field] + " " + enabled);
+                assertEquals(TEXT_KEYS[field], invalid.key());
+            }
+        }
+    }
+
+    @DisplayName("Format problems read as the existing ones: a number, whole minutes, a time zone")
+    @Test
+    void formatMessages() {
+        assertEquals("daylight.latitude is not a number",
+                assertThrows(DaylightRules.Invalid.class, () -> good(false, 0, "1e1")).getMessage());
+        assertEquals("daylight.longitude is not a number",
+                assertThrows(DaylightRules.Invalid.class, () -> good(false, 1, "NaN")).getMessage());
+        assertEquals("daylight.offset-minutes must be a whole number from 0 to 180",
+                assertThrows(DaylightRules.Invalid.class, () -> good(false, 2, "-1")).getMessage());
+        assertEquals("daylight.zone is not a time zone",
+                assertThrows(DaylightRules.Invalid.class, () -> good(false, 3, "UTC+01:00")).getMessage());
+    }
+
+    @DisplayName("The zone is capped in length, on or off")
+    @Test
+    void zoneLengthIsCapped() {
+        String longest = "A".repeat(DaylightRules.MAX_ZONE_LENGTH);
+        String tooLong = longest + "A";
+
+        assertEquals(longest, good(false, 3, longest).get("daylight.zone"));
+        assertThrows(DaylightRules.Invalid.class, () -> good(false, 3, tooLong));
+        assertThrows(DaylightRules.Invalid.class, () -> good(true, 3, tooLong));
+    }
+
+    @DisplayName("Off checks only the format: an out-of-range value, or a zone that does not exist, is saved")
+    @Test
+    void offChecksFormatOnly() {
+        Map<String, String> saved = DaylightRules.checkedUpdates(false, "99", "-999.5", "999", "Mars/Olympus");
+
+        assertEquals(List.of("false", "99", "-999.5", "999", "Mars/Olympus"), List.copyOf(saved.values()));
+    }
+
+    @DisplayName("Well-formed numbers and zones are accepted: signs, a leading or trailing point, and + - _ /")
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"+1", "-1.5", ".5", "5.", "0", "Etc/GMT+1", "America/Port-au-Prince", "a_b"})
+    void wellFormedIsAccepted(String value) {
+        boolean zone = !value.matches("[+-]?[\\d.]+");
+        DaylightRules.checkedUpdates(false, zone ? "" : value, zone ? "" : value, "", zone ? value : "");
+    }
+
     @DisplayName("A line break at the very end is only whitespace and is trimmed away, never written")
     @Test
     void trailingBreakIsTrimmed() {
@@ -161,7 +225,7 @@ class DaylightRulesTest {
         "true, 10.5, 20.5, 181, UTC",
         "true, 10.5, 20.5, 0, Nowhere/Land",
         "true, , 20.5, 0, UTC",
-        "false, nonsense, , -4, Nowhere",
+        "false, 99, , 999, Nowhere",
         "false, , , , "})
     void saveAndReadAgree(Boolean enabled, String latitude, String longitude, String offset, String zone) {
         String problem = null;

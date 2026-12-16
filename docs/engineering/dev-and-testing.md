@@ -350,8 +350,10 @@ a refusal is the outcome `IGNORED_DAYLIGHT` ("Ignored · daylight" on the dashbo
 - **Edit it on the dashboard** (Config, "Daylight"): `PUT /api/config/daylight` with
   `{"enabled": true, "latitude": "..", "longitude": "..", "offsetMinutes": "..", "zone": ".."}` (the values as text;
   numbers are accepted too). Same protection as every `PUT /api/config/**`: HTTP Basic, no CSRF token (stateless, no
-  cookies). Off needs nothing else, and is saved even with no coordinates; on with a missing or invalid value, or a
-  value that is not a single line, is a `400` with `{"field": "daylight.latitude", "message": "daylight.latitude is
+  cookies). Off is saved even with no coordinates and needs no range checks; but on or off, a value that is not made
+  only of the characters its setting needs (a decimal number, digits, a zone id of `A-Za-z0-9/_+-` up to 64 long: no
+  backslash, `=`, `:`, `#`, `!`, space or line break, because `PropertiesRepository` writes values verbatim and a
+  trailing backslash would join the next line on reload) is a `400`, as is, on, a missing or out-of-range value: `400` with `{"field": "daylight.latitude", "message": "daylight.latitude is
   required"}` (the setting and the problem, never the value) and nothing is written. A good save writes all five keys
   in one `saveProperties` call, so the live reload sees them together, then broadcasts the config. The generic
   `PUT /api/config/properties` still refuses these keys: its whitelist is the interval keys only, so the checks

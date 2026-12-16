@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ApiError } from '../api/http';
 import {
@@ -55,24 +55,34 @@ export default function DaylightSettings({ daylight, onSave }) {
   const [edits, setEdits] = useState({});
   const [serverErrors, setServerErrors] = useState({});
   const [message, setMessage] = useState(null);
+  // While a save is in flight the form is locked, so there is never a second save and no edit that the
+  // answer could discard.
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
   const saved = draftFrom(daylight);
   const draft = { ...saved, ...edits };
   const problems = problemsFor(draft);
   const errors = { ...problems, ...serverErrors };
-  const canSave = hasChanges(draft, saved) && Object.keys(errors).length === 0;
+  const canSave = !saving && hasChanges(draft, saved) && Object.keys(errors).length === 0;
 
   const edit = (name, value) => {
     setMessage(null);
     setEdits({ ...edits, [name]: value });
-    setServerErrors(Object.fromEntries(Object.entries(serverErrors).filter(([n]) => n !== name)));
+    // Switched off, the server no longer checks the range or the zone, so what it refused no longer applies.
+    const kept = value === false ? [] : Object.entries(serverErrors).filter(([n]) => n !== name);
+    setServerErrors(Object.fromEntries(kept));
   };
 
   const save = async (event) => {
     event.preventDefault();
+    if (inFlight.current) {
+      return;
+    }
+    inFlight.current = true;
+    setSaving(true);
     try {
       await onSave(bodyFrom(draft));
       setEdits({});
-      setServerErrors({});
       setMessage({ ok: true, text: 'Daylight settings saved.' });
     } catch (error) {
       const refused = error instanceof ApiError && error.status === 400;
@@ -84,6 +94,9 @@ export default function DaylightSettings({ daylight, onSave }) {
         ok: false,
         text: name ? 'One setting was refused.' : 'The daylight settings were not saved.',
       });
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
     }
   };
 
@@ -94,6 +107,7 @@ export default function DaylightSettings({ daylight, onSave }) {
           id="daylight-enabled"
           type="checkbox"
           checked={draft.enabled}
+          disabled={saving}
           onChange={(event) => edit('enabled', event.target.checked)}
         />
         <label htmlFor="daylight-enabled">
@@ -120,6 +134,7 @@ export default function DaylightSettings({ daylight, onSave }) {
               className={`input setting-input tnum${name === 'zone' ? ' setting-input-wide' : ''}`}
               inputMode={mode}
               value={draft[name]}
+              disabled={saving}
               placeholder={name === 'zone' ? DEFAULT_ZONE : undefined}
               aria-invalid={Boolean(errors[name])}
               aria-describedby={errors[name] ? `daylight-error-${name}` : undefined}
@@ -133,6 +148,7 @@ export default function DaylightSettings({ daylight, onSave }) {
         <button
           type="button"
           className="btn btn-ghost"
+          disabled={saving}
           onClick={() => {
             setEdits({});
             setServerErrors({});

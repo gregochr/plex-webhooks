@@ -37,16 +37,62 @@ describe('problemsFor', () => {
     expect(problemsFor(on())).toEqual({});
   });
 
-  it('finds none when switched off, whatever is typed', () => {
+  it('finds none when switched off with nothing typed, or with well-formed values out of range', () => {
+    const off = { enabled: false, latitude: '', longitude: '', offsetMinutes: '', zone: '' };
+    expect(problemsFor(off)).toEqual({});
+    expect(
+      problemsFor({
+        ...off,
+        latitude: '99',
+        longitude: '-999.5',
+        offsetMinutes: '999',
+        zone: 'Mars/Olympus',
+      })
+    ).toEqual({});
+  });
+
+  it('still refuses a badly formed value when switched off, as the server does', () => {
     expect(
       problemsFor({
         enabled: false,
         latitude: 'north',
-        longitude: '',
+        longitude: '1e1',
         offsetMinutes: '-4',
         zone: 'no where',
       })
-    ).toEqual({});
+    ).toEqual({
+      latitude: 'Latitude must be a number.',
+      longitude: 'Longitude must be a number.',
+      offsetMinutes: 'Offset must be a whole number from 0 to 180.',
+      zone: 'Enter a time zone such as Europe/London.',
+    });
+  });
+
+  it.each(['4\\', '4=5', '4:5', '4#5', '4!5', '4 5'])(
+    'refuses %j in every field, switched on or off',
+    (text) => {
+      [true, false].forEach((enabled) => {
+        expect(
+          Object.keys(
+            problemsFor({
+              enabled,
+              latitude: text,
+              longitude: text,
+              offsetMinutes: text,
+              zone: text,
+            })
+          )
+        ).toEqual(['latitude', 'longitude', 'offsetMinutes', 'zone']);
+      });
+    }
+  );
+
+  it('caps the zone at 64 characters, on or off', () => {
+    const base = { latitude: '1', longitude: '2', offsetMinutes: '', zone: 'a'.repeat(64) };
+    expect(problemsFor({ ...base, enabled: true })).toEqual({});
+    expect(problemsFor({ ...base, enabled: false })).toEqual({});
+    expect(problemsFor({ ...base, enabled: true, zone: 'a'.repeat(65) })).toHaveProperty('zone');
+    expect(problemsFor({ ...base, enabled: false, zone: 'a'.repeat(65) })).toHaveProperty('zone');
   });
 
   it.each([
@@ -66,6 +112,8 @@ describe('problemsFor', () => {
     ['offsetMinutes', 'soon', 'Offset must be a whole number from 0 to 180.'],
     ['zone', 'Europe London', 'Enter a time zone such as Europe/London.'],
     ['zone', 'Europe\\London', 'Enter a time zone such as Europe/London.'],
+    ['latitude', '1e1', 'Latitude must be a number.'],
+    ['zone', 'UTC+01:00', 'Enter a time zone such as Europe/London.'],
   ])('rejects %s %j', (field, text, problem) => {
     expect(problemsFor(on({ [field]: text }))).toEqual({ [field]: problem });
   });
@@ -77,7 +125,6 @@ describe('problemsFor', () => {
     ['latitude', '+10.5'],
     ['latitude', '.5'],
     ['latitude', '10.'],
-    ['latitude', '1e1'],
     ['latitude', ' 10.5 '],
     ['longitude', '180'],
     ['longitude', '-180'],

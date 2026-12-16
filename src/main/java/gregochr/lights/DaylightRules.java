@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * The one definition of what a valid set of {@code daylight.*} settings is, used both when the settings are read
@@ -39,6 +40,13 @@ public final class DaylightRules {
     public static final double MAX_LONGITUDE = 180;
     /** The longest offset, in minutes. */
     public static final int MAX_OFFSET_MINUTES = 180;
+
+    /** The longest zone id a save accepts (the longest real one is 32 characters). */
+    static final int MAX_ZONE_LENGTH = 64;
+
+    private static final Pattern DECIMAL = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)");
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+    private static final Pattern ZONE_CHARS = Pattern.compile("[A-Za-z0-9/_+-]+");
 
     private DaylightRules() {
     }
@@ -86,9 +94,10 @@ public final class DaylightRules {
 
     /**
      * The values to save for the dashboard's form: trimmed, a missing one as empty, with {@code enabled} as
-     * {@code true} or {@code false}. Fails with {@link Invalid} on exactly what {@link #parse} fails on, and also
-     * on any value that is not a single line, so nothing that could start a new line in the settings file is saved
-     * even while the gate is off.
+     * {@code true} or {@code false}. Fails with {@link Invalid} on what {@link #parse} fails on, and also,
+     * on or off, on any value that is not a single line or is not made only of the characters its setting needs (a
+     * decimal number, digits, a zone id of letters, digits and {@code / _ + -}), so nothing that the properties
+     * syntax would read as more than the value (a line break, a trailing backslash, a separator) is ever saved.
      *
      * @param enabled   whether the gate is on; null is refused
      * @param latitude  the latitude, as typed
@@ -111,8 +120,33 @@ public final class DaylightRules {
                 throw new Invalid(entry.getKey(), "must be a single line", null);
             }
         }
+        requireFormat(values);
         parse(values);
         return values;
+    }
+
+    /**
+     * What a value may be made of, whether the gate is on or off, so that nothing written to the settings file can
+     * mean anything to the properties syntax (a trailing backslash would join the next line to it; {@code =},
+     * {@code :}, {@code #} and {@code !} and spaces inside a value are not needed by any valid value). An empty value
+     * is "not set" and always passes; whether a value is required, or in range, is {@link #parse}'s question and is
+     * asked only when the gate is on.
+     */
+    private static void requireFormat(Map<String, String> values) {
+        requireMatch(values, LATITUDE, DECIMAL, "is not a number");
+        requireMatch(values, LONGITUDE, DECIMAL, "is not a number");
+        requireMatch(values, OFFSET, DIGITS, offsetProblem());
+        String zone = values.get(ZONE);
+        if (zone.length() > MAX_ZONE_LENGTH || !zone.isEmpty() && !ZONE_CHARS.matcher(zone).matches()) {
+            throw new Invalid(ZONE, "is not a time zone", null);
+        }
+    }
+
+    private static void requireMatch(Map<String, String> values, String key, Pattern pattern, String problem) {
+        String value = values.get(key);
+        if (!value.isEmpty() && !pattern.matcher(value).matches()) {
+            throw new Invalid(key, problem, null);
+        }
     }
 
     private static double number(Map<String, String> values, String key, double limit) {

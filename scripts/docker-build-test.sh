@@ -92,12 +92,12 @@ if ! docker run --rm --entrypoint sh "$IMAGE" -c "$INSPECT" sh "$MARKER"; then
 fi
 
 # The production JVM runs with compact object headers (JEP 519). The flag is in the ENTRYPOINT, and this JVM accepts it and
-# reports it on.
-if ! docker inspect --format '{{json .Config.Entrypoint}}' "$IMAGE" | grep -q -- '-XX:+UseCompactObjectHeaders'; then
+# reports it on. No `grep -q` on the JVM's output: it would close the pipe early and, under pipefail, fail the check.
+if ! docker inspect --format '{{json .Config.Entrypoint}}' "$IMAGE" | grep -F -- '-XX:+UseCompactObjectHeaders' >/dev/null; then
     fail "the image's ENTRYPOINT does not carry -XX:+UseCompactObjectHeaders"
 fi
 if ! docker run --rm --entrypoint java "$IMAGE" -XX:+UseCompactObjectHeaders -XX:+PrintFlagsFinal -version 2>&1 \
-        | grep -Eq 'UseCompactObjectHeaders.*= true'; then
+        | grep -E 'UseCompactObjectHeaders.*= true' >/dev/null; then
     fail "the image's JVM does not run with compact object headers"
 fi
 

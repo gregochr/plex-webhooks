@@ -8,6 +8,7 @@ describe('outcomeLabel', () => {
     ['IGNORED_UNSUPPORTED', 'Ignored · not supported', 'ignored'],
     ['IGNORED_UNKNOWN_TYPE', 'Ignored · unknown media type', 'ignored'],
     ['IGNORED_SKIP_FLAG', 'Ignored · lights skipped', 'ignored'],
+    ['IGNORED_DAYLIGHT', 'Ignored · daylight', 'ignored'],
     ['IGNORED_NO_CHANGE', 'Ignored · nothing to change', 'ignored'],
     ['RESTORED', 'Fading back to how it was', 'applied'],
     ['FAILED', 'Failed', 'failed'],

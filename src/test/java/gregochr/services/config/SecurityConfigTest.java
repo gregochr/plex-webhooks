@@ -22,10 +22,12 @@ import gregochr.controllers.PlexController;
 import gregochr.controllers.hue.HueStatusController;
 import gregochr.homecontrol.BridgeStatus;
 import gregochr.homecontrol.HomeControlHue;
+import gregochr.lights.DaylightGate;
 import gregochr.lights.LightingSettings;
 import gregochr.lights.Playback;
 import gregochr.lights.PlaybackLights;
 import gregochr.services.sse.SseService;
+import gregochr.support.DaylightGates;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,6 +86,11 @@ public class SecurityConfigTest {
         @Bean
         Clock clock() {
             return FIXED;
+        }
+
+        @Bean
+        DaylightGate daylightGate() {
+            return DaylightGates.off();
         }
 
         @Bean

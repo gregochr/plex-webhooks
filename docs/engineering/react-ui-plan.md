@@ -132,7 +132,7 @@ the new endpoints' JSON, and the 401 rules. Every class at 95% line and 90% bran
 - **Maven:** `frontend-maven-plugin` (pinned Node 22) runs `npm ci` + `npm run build` at `generate-resources`.
   A pom property `<frontend.skip>false</frontend.skip>` feeds every goal's `<skip>`. Vite's `outDir` is
   `target/classes/static` with `emptyOutDir: false` (it sits outside Vite's root, and `favicon.svg` and the logos
-  are copied there by `process-resources`). `pitest.yml` and `real-api-smoke.yml` pass `-Dfrontend.skip=true`.
+  are copied there by `process-resources`). `pitest.yml` passes `-Dfrontend.skip=true`.
 - Shipping: since deploy phase D1 the app ships as a boot jar (`target/cinelight.jar`) in a Docker image
   (`deploy-plan.md`). Vite's output under `target/classes/static` is packaged into that jar, so a full build
   includes the SPA. The image's builder is Ubuntu-based (`eclipse-temurin:25-jdk`), so the glibc Node that

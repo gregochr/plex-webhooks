@@ -1,4 +1,3 @@
-postcode=DH1 4HU
 debug=true
 
 # Dashboard Configuration
@@ -41,6 +40,13 @@ plex.clip-resume-enabled=false
 plex.clip-stop-enabled=false
 plex.clip-pause-enabled=false
 plex.clip-scrobble-enabled=false
+
+# Daylight Gate (off unless enabled; placeholders below: use your own latitude and longitude)
+daylight.enabled=false
+daylight.latitude=0.0
+daylight.longitude=0.0
+daylight.offset-minutes=0
+daylight.zone=Europe/London
 
 # Security Configuration
 app.admin.username=admin

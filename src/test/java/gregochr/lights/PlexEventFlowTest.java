@@ -1,5 +1,6 @@
 package gregochr.lights;
 
+import gregochr.support.DaylightGates;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexMediaTypeConfig;
@@ -74,6 +75,7 @@ public class PlexEventFlowTest {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
         PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), new MutableClock(),
                 Optional.empty());
         mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
@@ -129,6 +131,7 @@ public class PlexEventFlowTest {
         MutableClock clock = new MutableClock();
         PlaybackLights lights = new PlaybackLights(hue, new LightingSettings(GROUP, START, STOP), clock);
         PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), clock, Optional.empty());
         mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
 
@@ -151,6 +154,7 @@ public class PlexEventFlowTest {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
         PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), clock, Optional.empty());
         mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
 
@@ -161,5 +165,34 @@ public class PlexEventFlowTest {
 
         verify(hue, Mockito.times(2)).snapshot(GROUP);
         verify(hue, Mockito.times(2)).recallScene(START, FADE_MS);
+    }
+
+    @DisplayName("Daylight gate, as the owner will see it: a play in daylight is left alone, a pause still recalls the "
+            + "stop scene, and a resume after dark dims")
+    @Test
+    public void daylightGate() throws Exception {
+        MutableClock clock = new MutableClock();
+        clock.set(java.time.Instant.parse("2024-01-15T12:00:00Z"));
+        FixedSunTimes sun = new FixedSunTimes(java.time.LocalDateTime.of(2024, 1, 15, 7, 0),
+                java.time.LocalDateTime.of(2024, 1, 15, 17, 0));
+        DaylightGate gate = new DaylightGate(new DaylightSettings("true", "10.5", "20.5", "", ""), sun, clock);
+        PlaybackLights lights = new PlaybackLights(hue, new LightingSettings(GROUP, START, STOP), clock);
+        Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
+        configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
+        PlaybackService service = new PlaybackService(lights, new ConfigService(), new PlexCommandConfig(configs),
+                gate, mock(SseService.class), new PlexPayloadSanitizer(), new PlaybackHistory(), clock,
+                Optional.empty());
+        mockMvc = MockMvcBuilders.standaloneSetup(new PlexController(service)).build();
+
+        post("media-play-movie.json");
+        verifyNoInteractions(hue);
+
+        post("media-pause-movie.json");
+        verify(hue).recallScene(STOP, FADE_MS);
+
+        clock.set(java.time.Instant.parse("2024-01-15T17:00:00Z"));
+        post("media-resume-movie.json");
+        verify(hue).recallScene(START, FADE_MS);
+        verifyNoMoreInteractions(hue);
     }
 }

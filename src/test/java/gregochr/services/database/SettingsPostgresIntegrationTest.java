@@ -82,7 +82,7 @@ public class SettingsPostgresIntegrationTest {
             Path dir = Files.createTempDirectory("cinelight-settings-copy-test");
             dir.toFile().deleteOnExit();
             Path file = dir.resolve("application.properties");
-            Files.write(file, List.of("postcode=DH1 4HU", "hue.hub-address=192.0.2.1",
+            Files.write(file, List.of("daylight.zone=Europe/London", "hue.hub-address=192.0.2.1",
                     "sse.heartbeat-interval=10000", "hue.status-interval=10000", "hue.scene-catalog-interval=300000",
                     "plex.movie-play-enabled=true",
                     "hue.application-key=" + HUE_KEY, "app.admin.password=" + ADMIN_PASSWORD,
@@ -158,7 +158,7 @@ public class SettingsPostgresIntegrationTest {
         awaitDatabase(() -> settings().size() == 6);
 
         assertEquals(Map.of("hue.hub-address", "192.0.2.1", "hue.scene-catalog-interval", "300000",
-                "hue.status-interval", "10000", "plex.movie-play-enabled", "true", "postcode", "DH1 4HU",
+                "hue.status-interval", "10000", "plex.movie-play-enabled", "true", "daylight.zone", "Europe/London",
                 "sse.heartbeat-interval", "10000"), settings());
         assertEquals(List.of("(none) -> 10000 [initial]"), changes("sse.heartbeat-interval"));
         assertEquals(6L, DB.sql("SELECT count(*) FROM setting_change WHERE source = 'initial'")
@@ -181,7 +181,7 @@ public class SettingsPostgresIntegrationTest {
         // A hand edit: one value changed, one key added, one removed, and a credential added.
         String text = Files.readString(CONFIG);
         Files.writeString(CONFIG, text.replace("hue.hub-address=192.0.2.1", "hue.hub-address=192.0.2.99")
-                .replace("postcode=DH1 4HU\n", "") + "new.setting=hello\nlate.api-key=" + LATE_KEY + "\n");
+                .replace("daylight.zone=Europe/London\n", "") + "new.setting=hello\nlate.api-key=" + LATE_KEY + "\n");
 
         // A burst of saves: the database ends with the last value, none is lost to an interleaved reconcile.
         for (int interval = 20000; interval < 20010; interval++) {
@@ -195,7 +195,8 @@ public class SettingsPostgresIntegrationTest {
                 changes("sse.heartbeat-interval"));
         assertEquals(List.of("192.0.2.1 -> 192.0.2.99 [sync]"), changes("hue.hub-address").subList(1, 2));
         assertEquals(List.of("(none) -> hello [sync]"), changes("new.setting"));
-        assertEquals(List.of("(none) -> DH1 4HU [initial]", "DH1 4HU -> (none) [sync]"), changes("postcode"));
+        assertEquals(List.of("(none) -> Europe/London [initial]", "Europe/London -> (none) [sync]"),
+                changes("daylight.zone"));
         assertEquals(List.of("(none) -> (none) [sync]"), changes("stale.secret"));
         assertFalse(settings().containsKey("stale.secret"));
         assertNoCredentialAnywhere();

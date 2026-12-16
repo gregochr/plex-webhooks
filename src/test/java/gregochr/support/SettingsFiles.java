@@ -9,7 +9,7 @@ import java.util.List;
 /** Throw-away settings files for tests that point {@code cinelight.config-file} at one. */
 public final class SettingsFiles {
     /** A small file with the keys a dashboard save may write, and one credential with a fake value. */
-    public static final List<String> TYPICAL = List.of("postcode=DH1 4HU", "sse.heartbeat-interval=10000",
+    public static final List<String> TYPICAL = List.of("daylight.zone=Europe/London", "sse.heartbeat-interval=10000",
             "hue.start-scene=start-scene", "plex.movie-play-enabled=true", "hue.application-key=FAKE-KEY-DO-NOT-STORE");
 
     private SettingsFiles() {

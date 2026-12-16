@@ -35,10 +35,10 @@ Where the argument is an object, capture it with `ArgumentCaptor` and assert its
 
 ```java
 // BAD: returns the canned response whatever coordinates are requested
-when(sunriseSunsetClient.getSunsetTimeForToday(anyDouble(), anyDouble())).thenReturn(response);
+when(sunTimes.sunset(<any place>, <any date>)).thenReturn(sunset);
 
 // GOOD: a wrong latitude/longitude reaching the client now fails the test
-when(sunriseSunsetClient.getSunsetTimeForToday(54.777797, -1.600031)).thenReturn(response);
+when(sunTimes.sunset(10.5, 20.5, DAY, ZONE)).thenReturn(sunset);
 ```
 
 ### 3. `lenient()` stubs
@@ -65,12 +65,11 @@ genuinely need the whole context (wiring, event publication across beans).
   reads the real date, and if the fixture happens to equal it, the test passes on exactly the day you write it.
 - No `Thread.sleep()`. Inject a clock or a scheduler you control.
 
-### 7. Live third-party services
+### 7. No live network calls
 
-A test that calls a real external API (sunrise-sunset.org, the postcode lookup, a real Hue bridge) is tagged
-`@Tag("real-api")`. Those tests are excluded from the default run and from every PR gate, and run weekly in
-`real-api-smoke.yml`. Assert shape and plausibility there, not exact values the provider can recompute. The build
-gate covers the same client code deterministically with `MockRestServiceServer` and canned JSON.
+No test calls a real external service (a real Hue bridge, a third-party API). Outbound calls go through a client the
+test controls (`MockRestServiceServer`, a mocked `HomeControlHue`, a Pact test), and the sun's times come through the
+`SunTimes` seam with fixed values. Keep coordinates in tests to obvious placeholders.
 
 ## Tags
 
@@ -78,7 +77,6 @@ gate covers the same client code deterministically with `MockRestServiceServer` 
 |---|---|---|
 | *(none)* | Unit test | Every build |
 | `integration` | Spring context or several real components together, no network | Every build |
-| `real-api` | Calls a live third-party service | Weekly `real-api-smoke.yml`, or `-Dsurefire.excludedGroups= -Dgroups=real-api` |
 
 ## Process for improving a test class
 

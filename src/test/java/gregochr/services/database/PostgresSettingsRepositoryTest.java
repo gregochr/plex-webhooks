@@ -75,9 +75,9 @@ public class PostgresSettingsRepositoryTest {
     @Test
     public void upsertInserts() {
         repository.upsert("hue.hub-address", "1.1.1.1", T1);
-        repository.upsert("postcode", "DH1 4HU", T1);
+        repository.upsert("daylight.zone", "Europe/London", T1);
 
-        assertEquals(Map.of("hue.hub-address", "1.1.1.1", "postcode", "DH1 4HU"), repository.loadAll());
+        assertEquals(Map.of("hue.hub-address", "1.1.1.1", "daylight.zone", "Europe/London"), repository.loadAll());
         assertEquals(T1, updatedAt("hue.hub-address"));
     }
 

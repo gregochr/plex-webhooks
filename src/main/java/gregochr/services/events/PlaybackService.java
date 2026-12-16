@@ -5,6 +5,7 @@ import gregochr.services.events.model.PlaybackEvent;
 import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexOutcome;
+import gregochr.lights.DaylightGate;
 import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
 import gregochr.services.plex.dto.PlexMetadataDto;
@@ -44,6 +45,7 @@ public class PlaybackService {
     private final PlaybackLights playbackLights;
     private final ConfigService configService;
     private final PlexCommandConfig plexCommandConfig;
+    private final DaylightGate daylightGate;
     private final SseService sseService;
     private final PlexPayloadSanitizer sanitizer;
     private final PlaybackHistory history;
@@ -56,10 +58,11 @@ public class PlaybackService {
 
     /** A service whose {@link #submit} runs each event at once on the caller's thread (tests). */
     public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
-            PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
-            PlaybackHistory history, Clock clock, Optional<PlaybackHistoryWriter> writer) {
-        this(playbackLights, configService, plexCommandConfig, sseService, sanitizer, history, clock, writer,
-                EventQueue.inline());
+            PlexCommandConfig plexCommandConfig, DaylightGate daylightGate, SseService sseService,
+            PlexPayloadSanitizer sanitizer, PlaybackHistory history, Clock clock,
+            Optional<PlaybackHistoryWriter> writer) {
+        this(playbackLights, configService, plexCommandConfig, daylightGate, sseService, sanitizer, history, clock,
+                writer, EventQueue.inline());
     }
 
     /**
@@ -68,6 +71,7 @@ public class PlaybackService {
      * @param playbackLights runs lighting commands
      * @param configService supplies the Hue integration flag
      * @param plexCommandConfig says which commands are enabled for each media type
+     * @param daylightGate says whether it is light enough that a play or resume leaves the lights alone
      * @param sseService broadcasts each recorded event and the new now-playing state
      * @param sanitizer cleans incoming payloads before they are recorded
      * @param history the in-memory event history
@@ -77,12 +81,14 @@ public class PlaybackService {
      */
     @Autowired
     public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
-            PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
-            PlaybackHistory history, Clock clock, Optional<PlaybackHistoryWriter> writer, EventQueue queue) {
+            PlexCommandConfig plexCommandConfig, DaylightGate daylightGate, SseService sseService,
+            PlexPayloadSanitizer sanitizer, PlaybackHistory history, Clock clock,
+            Optional<PlaybackHistoryWriter> writer, EventQueue queue) {
         this.queue = queue;
         this.playbackLights = playbackLights;
         this.configService = configService;
         this.plexCommandConfig = plexCommandConfig;
+        this.daylightGate = daylightGate;
         this.sseService = sseService;
         this.sanitizer = sanitizer;
         this.history = history;
@@ -211,7 +217,7 @@ public class PlaybackService {
 
     private PlexOutcome runCommand(PlexCommand command) {
         try {
-            return command.run(playbackLights, configService, plexCommandConfig);
+            return command.run(playbackLights, configService, plexCommandConfig, daylightGate);
         } catch (RuntimeException e) {
             LOGGER.warn("[ Plex command {} failed: {} ]", command, e.getMessage());
             return PlexOutcome.of(PlexOutcome.Kind.FAILED);

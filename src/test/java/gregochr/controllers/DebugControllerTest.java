@@ -1,5 +1,6 @@
 package gregochr.controllers;
 
+import gregochr.support.DaylightGates;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
@@ -58,6 +59,7 @@ public class DebugControllerTest {
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, true));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(false, false, false, false, false));
         playbackService = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 sseService, new PlexPayloadSanitizer(), new PlaybackHistory(), FIXED,
                 Optional.empty());
         debugController = new DebugController(playbackService);
@@ -254,7 +256,8 @@ public class DebugControllerTest {
         EventQueue shutDown = new EventQueue();
         shutDown.destroy();
         PlaybackService refusing = new PlaybackService(playbackLights, configService,
-                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)),
+                DaylightGates.off(), sseService, new PlexPayloadSanitizer(),
                 new PlaybackHistory(), FIXED, Optional.empty(), shutDown);
 
         Map<String, Object> result = new DebugController(refusing).triggerCommand("play", "movie", null);

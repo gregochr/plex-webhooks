@@ -1,5 +1,6 @@
 package gregochr.commands.execution;
 
+import gregochr.support.DaylightGates;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
@@ -216,7 +217,7 @@ public class PlexCommandFactoryTest {
         PlexCommandFactory factory = new PlexCommandFactory(plexPayload);
         PlexCommand plexCommand = factory.getPlexCommand();
 
-        boolean result = plexCommand.execute(null, configService, plexCommandConfig);
+        boolean result = plexCommand.execute(null, configService, plexCommandConfig, DaylightGates.off());
 
         assertFalse(result);
     }
@@ -229,7 +230,8 @@ public class PlexCommandFactoryTest {
         assertEquals("media.play", plexCommand.getEvent());
         assertNull(plexCommand.getPlexEvent());
         assertNull(plexCommand.getMediaType());
-        assertFalse(plexCommand.execute(null, mock(ConfigService.class), mock(PlexCommandConfig.class)));
+        assertFalse(plexCommand.execute(null, mock(ConfigService.class), mock(PlexCommandConfig.class),
+                DaylightGates.off()));
     }
 
     @Nonnull

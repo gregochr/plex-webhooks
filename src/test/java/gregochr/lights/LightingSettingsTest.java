@@ -63,7 +63,7 @@ public class LightingSettingsTest {
     @DisplayName("An update of other properties changes nothing")
     @Test
     public void ignoresOtherProperties() {
-        update(Map.of("postcode", "AB1 2CD"));
+        update(Map.of("daylight.zone", "Europe/Paris"));
 
         assertEquals("rooms/lounge", settings.getGroup());
         assertEquals("lounge_film", settings.getStartScene());

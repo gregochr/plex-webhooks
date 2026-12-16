@@ -33,15 +33,15 @@ public class PropertiesRepositoryFileEntriesTest {
         Map<String, String> entries = new PropertiesRepository(new MockEnvironment(),
                 new ClassPathResource("application.properties.example")).readFileEntries();
 
-        assertEquals(29, entries.size());
-        assertEquals("postcode", entries.keySet().iterator().next());
-        assertEquals("DH1 4HU", entries.get("postcode"));
+        assertEquals(33, entries.size());
+        assertEquals("debug", entries.keySet().iterator().next());
+        assertEquals("Europe/London", entries.get("daylight.zone"));
         assertEquals("10000", entries.get("sse.heartbeat-interval"));
         assertEquals("http://127.0.0.1:8782", entries.get("hue.service-url"));
         assertEquals("false", entries.get("plex.clip-scrobble-enabled"));
         assertEquals("${CINELIGHT_ADMIN_PASSWORD}", entries.get("app.admin.password"));
         assertEquals(List.of("app.admin.username", "app.admin.password"),
-                List.copyOf(entries.keySet()).subList(27, 29));
+                List.copyOf(entries.keySet()).subList(31, 33));
     }
 
     @DisplayName("It never reads the Environment: a value there is ignored, and so is a key only the Environment has")

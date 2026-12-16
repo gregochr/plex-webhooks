@@ -30,10 +30,10 @@ same PR.
 
 ```
 src/main/java/gregochr/
-├── Main.java, RestClientConfig.java
-├── clients/          LocationClient (postcodes.io), SunriseSunsetClient (sunrise-sunset.org), dto/
+├── Main.java
 ├── homecontrol/      HomeControlHue, the client of home-control's hue-service
-├── lights/           PlaybackLights (what the lights do per Plex event), LightingSettings, LightingStartupCheck
+├── lights/           PlaybackLights (what the lights do per Plex event), LightingSettings, LightingStartupCheck,
+│                     DaylightGate + DaylightSettings + SunTimes (the daylight gate; SolarSunTimes wraps solar-utils)
 ├── commands/         PlexEvent, PlexOutcome, PlexMediaType, PlexCommandConfig*, the vocabulary of a command;
 │                     execution/ (PlexCommand, PlexCommandFactory: running one command against the lights)
 ├── controllers/      PlexController (POST /plex), ConfigController (/api/config/**), ConfigSectionsController (/api/config/sections),
@@ -73,7 +73,7 @@ npm audit --audit-level=high
   `npm ci` and `npm run build` at `generate-resources`. Vite writes to `target/classes/static` with
   `emptyOutDir: false` (Maven copies `favicon.svg` and the logos there). `clean verify` therefore builds the SPA.
 - **`-Dfrontend.skip=true`** (pom property `frontend.skip`, which feeds every goal's `<skip>`) skips all of it: use it
-  for the inner Java loop. `pitest.yml` and `real-api-smoke.yml` pass it. Java tests never need the SPA: the "SPA at
+  for the inner Java loop. `pitest.yml` passes it. Java tests never need the SPA: the "SPA at
   `/`" test serves the fixture `src/test/resources/static/index.html`.
 - **How it ships.** There is no boot jar (no `spring-boot-maven-plugin`); the app runs through
   `./mvnw spring-boot:run`, which serves `target/classes/static`. So a build without `-Dfrontend.skip` and without
@@ -110,8 +110,8 @@ Gate on the exit code. In order:
    `MissingJavadocMethod`; bean getters and `@Override` methods are exempt), and any `@param`/`@return` written
    must be valid. `src/test` is exempt from the missing-Javadoc checks only, through
    `.checkstyle/checkstyle-suppressions.xml`.
-2. **Tests**: every test except those tagged `real-api` (`surefire.excludedGroups`). Tags: none = unit,
-   `integration` = Spring context or several real components (no network), `real-api` = live third-party calls,
+2. **Tests**: every test; none makes a live network call. Tags: none = unit,
+   `integration` = Spring context or several real components (no network),
    `postgres` = runs against embedded PostgreSQL 16 (`io.zonky.test:embedded-postgres`, one server per JVM,
    `gregochr.support.EmbeddedPostgresSupport`). No Docker is needed, so these run in the gate on the Mac and in CI.
    Never replace them with H2. They are excluded from PIT (see below), so keep database logic behind
@@ -183,7 +183,6 @@ Each PR in the table updates its row when it merges.
 | What | Command | Where it runs |
 |---|---|---|
 | PIT mutation testing | `./mvnw test-compile pitest:mutationCoverage -Dfrontend.skip=true` | Weekly (`pitest.yml`), never on PRs. PIT 1.30.1 with pitest-junit5-plugin 1.2.3 (JUnit 6). Threshold 98 (`pitest.mutation.threshold`), measured 99% (264/267) after Phase 3 on 2026-11-07; the 3 survivors are 2 equivalent mutants and `SecurityConfig.securityFilterChain` returning null, which PIT cannot kill through a cached Spring context. With ~4 survivors of headroom, a new equivalent mutant can turn the weekly run red: decide then whether it is a test gap or equivalent. `postgres`-tagged tests, `PostgresPlaybackEventRepository`, `PostgresSettingsRepository` and `PlaybackDatabaseConfig` are excluded from PIT (D2, D3): keep logic out of them. Narrow with `-Dpit.targetClasses='gregochr.services.sse.*'`. Takes a few minutes locally. |
-| Live third-party APIs | `./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -Dfrontend.skip=true` | Weekly (`real-api-smoke.yml`), which fails if 0 tests ran. |
 | OWASP Dependency-Check | `./mvnw dependency-check:check` (needs `NVD_API_KEY`) | Fails on CVSS ≥ 7; suppressions in `owasp-suppressions.xml`. Moving into CI as `security-scan.yml` (uplift PR 2); until that merges it is not in CI. |
 
 ## CI workflows (`.github/workflows/`)
@@ -215,9 +214,9 @@ Each PR in the table updates its row when it merges.
   so no settings file or `.env` can ever be baked into an image.
 - `ci.yml` is also a reusable workflow (`workflow_call`): `deploy.yml` runs the same gate on a release tag.
 
-### `pitest.yml` and `real-api-smoke.yml` (weekly Monday, manual dispatch)
+### `pitest.yml` (weekly Monday, manual dispatch)
 
-Both call `ci-failure-issue.yml` on `failure` **or** `cancelled` (a timed-out job ends as cancelled).
+Calls `ci-failure-issue.yml` on `failure` **or** `cancelled` (a timed-out job ends as cancelled).
 
 ### `ci-failure-issue.yml` (reusable)
 
@@ -325,3 +324,30 @@ repo. The design is in `deploy-plan.md`, section B.
 - **Tests:** the fixture tests (`scripts/tests/utils-pg-backup-test.sh`), plus the `utils-pg backup end-to-end`
   CI job. That job runs `ops/utils-pg/tests/e2e.sh` against a real `postgres:16` on GitHub's runners and proves
   a truncated dump is caught by both scripts.
+
+## Daylight gate
+
+Lights only dim when it is dark, if the owner turns it on. `PlexCommand.run` asks `DaylightGate.isDaylight()` as its
+last check, only for a real `media.play` or `media.resume` (never a pause, the credits, a stop or a Debug recall);
+a refusal is the outcome `IGNORED_DAYLIGHT` ("Ignored · daylight" on the dashboard).
+
+- **Settings** (`DaylightSettings`, read like `LightingSettings`: the git-ignored `application.properties`, live
+  reload on `PropertiesUpdatedEvent`): `daylight.enabled` (default off), `daylight.latitude` (-65 to 65) and
+  `daylight.longitude` (required when on), `daylight.offset-minutes` (0 to 180, default 0: the room counts as dark
+  that long before sunset and after sunrise) and `daylight.zone` (default `Europe/London`). Any invalid or missing
+  value turns the gate off with one warning per distinct set of values (the setting and the problem, never the
+  value); it never fails startup.
+- **Decision.** Light from sunrise + offset until sunset - offset, on the date in the configured zone (worked out from
+  the injected `Clock`, never the container's zone), with the offset as elapsed time. Sunrise and sunset come
+  through the `SunTimes` seam (`SolarSunTimes` wraps solar-utils' `SolarCalculator`, which is offline). If sunrise is
+  not before sunset (polar day or night: the library gives midnight for both), or the calculation fails, the gate
+  **fails open**: not daylight, so the lights act, with one warning a day.
+- **Tweak points:** the events gated (`PlexCommand.dims()`), the fail-open choice (`DaylightGate`), the offset
+  and the ±65° limit (`DaylightSettings`). A session-level decision (dim a whole film or none of it) is not built:
+  a film started in daylight is not dimmed, a pause still recalls the stop scene, and a resume after dark dims.
+- **The coordinates are not credentials.** They appear on the dashboard and in the settings mirror (the database
+  copy of the settings file), as the old postcode did; the deploy is LAN-only and private.
+- **solar-utils comes from JitPack**, pinned to a commit (`com.github.gregochr:solar-utils:3625e28a0b`; the tag has
+  moved once). The repository id is `jitpack`, never `github` (CI's `settings.xml` carries `GITHUB_TOKEN` for that
+  id). `.mvn/maven.config` switches on the resolver's `groupId` filter and `.mvn/rrf/groupId-jitpack.txt` allows
+  only `com.github.gregochr` from it, so every other artifact comes from Maven Central.

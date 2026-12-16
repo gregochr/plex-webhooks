@@ -20,6 +20,8 @@ public record PlexOutcome(Kind kind, String sceneId) {
         IGNORED_RULE_OFF,
         /** The playback asked for no dimming ("Dim the lights" off), so nothing was done. */
         IGNORED_SKIP_FLAG,
+        /** It is daylight, so a {@code media.play} or {@code media.resume} left the lights alone (daylight gate). */
+        IGNORED_DAYLIGHT,
         /** The playback session says nothing needs doing (the film is ending, or the event repeats one). */
         IGNORED_NO_CHANGE,
         /** The scene was activated. */

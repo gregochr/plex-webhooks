@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.support.DaylightGates;
 import gregochr.services.events.model.NowPlaying;
 import gregochr.services.events.model.PlaybackEvent;
 import gregochr.commands.execution.PlexCommand;
@@ -62,6 +63,7 @@ abstract class PlaybackServiceTestBase {
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, false));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
         service = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 sseService, new PlexPayloadSanitizer(), history, FIXED, Optional.empty());
     }
 
@@ -78,7 +80,8 @@ abstract class PlaybackServiceTestBase {
     PlaybackService serviceWith(MutableClock clock, Optional<PlaybackHistoryWriter> writer) {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
-        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs), sseService,
+        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
+                DaylightGates.off(), sseService,
                 new PlexPayloadSanitizer(), history, clock, writer);
     }
 }

@@ -200,7 +200,8 @@ Each PR in the table updates its row when it merges.
   (`npm run test:mutation`), break threshold 83 in `frontend/stryker.config.json`. The weekly and manual runs are
   full (about 40 minutes, `--incremental --force`, which also refreshes the result in the Actions cache). A PR that
   touches `frontend/` runs `--incremental`: it restores the newest cached `reports/stryker-incremental.json` and
-  re-tests only the mutants whose code or tests changed.
+  re-tests only the mutants whose code or tests changed. The cache key hashes the lockfile, `package.json`, the Vitest and Stryker configuration and `src/test/**`,
+  because Stryker cannot see a change in those: when one changes the PR run is a full one.
 - **Frontend, Lint & Test** (job `frontend`): Node 22, `npm ci`, `npm run lint` (0 warnings), `npm run test:coverage`
   (99% lines / 96% branches in every file), on PRs `diff-cover` at 90% of changed `frontend/src` lines, and
   `npm audit --audit-level=high`. lcov `SF:` paths are relative to `frontend/` but diff-cover resolves them against

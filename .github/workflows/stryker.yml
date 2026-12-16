@@ -41,13 +41,20 @@ jobs:
       - name: Install dependencies
         run: cd frontend && npm ci
 
-      # The weekly run writes a full result under a new key; a PR restores the newest one and updates it.
+      # The weekly run writes a full result under a new key; a PR restores the newest one and updates it. Stryker
+      # does not notice a change outside the mutated files and the test files themselves, so the key carries a hash
+      # of everything else the results depend on (dependencies, Vitest and Stryker configuration, shared test
+      # helpers and setup): when any of them changes there is nothing to restore and the run is a full one.
       - name: Restore the incremental result
         uses: actions/cache@v4
         with:
           path: frontend/reports/stryker-incremental.json
-          key: stryker-incremental-${{ github.run_id }}
-          restore-keys: stryker-incremental-
+          key: >-
+            stryker-incremental-${{ hashFiles('frontend/package-lock.json', 'frontend/package.json',
+            'frontend/vite.config.js', 'frontend/stryker.config.json', 'frontend/src/test/**') }}-${{ github.run_id }}
+          restore-keys: >-
+            stryker-incremental-${{ hashFiles('frontend/package-lock.json', 'frontend/package.json',
+            'frontend/vite.config.js', 'frontend/stryker.config.json', 'frontend/src/test/**') }}-
 
       - name: Stryker (full)
         if: github.event_name != 'pull_request'

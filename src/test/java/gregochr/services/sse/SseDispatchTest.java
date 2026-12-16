@@ -8,6 +8,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,8 @@ import java.util.function.LongFunction;
 
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -156,6 +159,134 @@ public class SseDispatchTest {
                 throw new IOException("write failed");
             }
         }
+    }
+
+    /**
+     * Counts every send attempt and records what is sent. Once completed, as a replaced stream's emitter is, a send
+     * throws IllegalStateException as the container's does; it can also be told to throw that on every send.
+     */
+    private static final class ClosableEmitter extends SseEmitter {
+        final List<String> sent = new ArrayList<>();
+        int attempts;
+        private boolean completed;
+        boolean failing;
+
+        ClosableEmitter() {
+            super(1000L);
+        }
+
+        @Override
+        public void send(SseEventBuilder builder) {
+            attempts++;
+            if (completed || failing) {
+                throw new IllegalStateException("ResponseBodyEmitter has already completed");
+            }
+            StringBuilder wire = new StringBuilder();
+            for (DataWithMediaType part : builder.build()) {
+                wire.append(part.getData());
+            }
+            sent.add(wire.toString());
+        }
+
+        @Override
+        public synchronized void complete() {
+            completed = true;
+        }
+    }
+
+    private static final String CONFIG_1 = "event:config\ndata: {\"v\":1}\n\n";
+    private static final String HEARTBEAT = "event:heartbeat\ndata: {}\n\n";
+
+    @DisplayName("A client that reconnects while a broadcast is queued is skipped for the old stream, and the others"
+            + " still receive it")
+    @Test
+    public void reconnectedClientIsSkippedAndTheOthersStillReceive() {
+        ClosableEmitter a = new ClosableEmitter();
+        ClosableEmitter oldB = new ClosableEmitter();
+        ClosableEmitter c = new ClosableEmitter();
+        ClosableEmitter newB = new ClosableEmitter();
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(a, oldB, c, newB).iterator();
+        HeldDispatcher dispatcher = new HeldDispatcher();
+        SseService service = serviceWith(dispatcher, timeout -> emitters.next());
+        service.subscribe("a", "agent", "10.0.0.1");
+        service.subscribe("b", "agent", "10.0.0.2");
+        service.subscribe("c", "agent", "10.0.0.3");
+
+        service.broadcastConfig(Map.of("v", 1));
+        service.subscribe("b", "agent", "10.0.0.2");
+        dispatcher.runAll();
+
+        assertEquals(List.of("event:connected\ndata: {}\n\n", CONFIG_1), a.sent);
+        assertEquals(List.of("event:connected\ndata: {}\n\n", CONFIG_1), c.sent);
+        assertEquals(1, oldB.attempts);
+        assertEquals(List.of("event:connected\ndata: {}\n\n"), newB.sent);
+        assertEquals(3, service.getClientCount());
+        assertSame(newB, service.getClient("b").emitter());
+    }
+
+    @DisplayName("A client removed while a broadcast is queued is skipped, and the others still receive it")
+    @Test
+    public void removedClientIsSkippedAndTheOthersStillReceive() {
+        ClosableEmitter a = new ClosableEmitter();
+        ClosableEmitter b = new ClosableEmitter();
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(a, b).iterator();
+        HeldDispatcher dispatcher = new HeldDispatcher();
+        SseService service = serviceWith(dispatcher, timeout -> emitters.next());
+        service.subscribe("a", "agent", "10.0.0.1");
+        service.subscribe("b", "agent", "10.0.0.2");
+
+        service.broadcastConfig(Map.of("v", 1));
+        service.removeIfSameEmitter("a", a, "test");
+        dispatcher.runAll();
+
+        assertEquals(1, a.attempts);
+        assertEquals(List.of("event:connected\ndata: {}\n\n", CONFIG_1), b.sent);
+    }
+
+    @DisplayName("A recipient whose send throws IllegalStateException is removed and the later recipients still"
+            + " receive the broadcast")
+    @Test
+    public void illegalStateOnBroadcastDoesNotStopLaterRecipients() {
+        ClosableEmitter a = new ClosableEmitter();
+        ClosableEmitter b = new ClosableEmitter();
+        ClosableEmitter c = new ClosableEmitter();
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(a, b, c).iterator();
+        HeldDispatcher dispatcher = new HeldDispatcher();
+        SseService service = serviceWith(dispatcher, timeout -> emitters.next());
+        service.subscribe("a", "agent", "10.0.0.1");
+        service.subscribe("b", "agent", "10.0.0.2");
+        service.subscribe("c", "agent", "10.0.0.3");
+        a.failing = true;
+
+        service.broadcastConfig(Map.of("v", 1));
+        dispatcher.runAll();
+
+        assertEquals(List.of("event:connected\ndata: {}\n\n", CONFIG_1), b.sent);
+        assertEquals(List.of("event:connected\ndata: {}\n\n", CONFIG_1), c.sent);
+        assertEquals(2, service.getClientCount());
+        assertNull(service.getClient("a"));
+    }
+
+    @DisplayName("A client whose heartbeat throws IllegalStateException is removed and the later clients still"
+            + " receive it")
+    @Test
+    public void illegalStateOnHeartbeatDoesNotStopLaterClients() {
+        ClosableEmitter a = new ClosableEmitter();
+        ClosableEmitter b = new ClosableEmitter();
+        ClosableEmitter c = new ClosableEmitter();
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(a, b, c).iterator();
+        SseService service = serviceWith(new HeldDispatcher(), timeout -> emitters.next());
+        service.subscribe("a", "agent", "10.0.0.1");
+        service.subscribe("b", "agent", "10.0.0.2");
+        service.subscribe("c", "agent", "10.0.0.3");
+        a.failing = true;
+
+        service.heartbeat();
+
+        assertEquals(List.of("event:connected\ndata: {}\n\n", HEARTBEAT), b.sent);
+        assertEquals(List.of("event:connected\ndata: {}\n\n", HEARTBEAT), c.sent);
+        assertEquals(2, service.getClientCount());
+        assertNull(service.getClient("a"));
     }
 
     private static SseService serviceWith(ExecutorService dispatcher, LongFunction<SseEmitter> factory) {

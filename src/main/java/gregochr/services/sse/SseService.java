@@ -219,18 +219,27 @@ public class SseService {
         // gets only later events (it seeds its state from a snapshot), and a slow client holds up only the
         // dispatcher.
         List<Map.Entry<String, SseClient>> recipients = List.copyOf(this.clients.entrySet());
-        dispatcher.execute(() -> recipients.forEach(entry -> {
-            String clientId = entry.getKey();
-            SseClient client = entry.getValue();
-            try {
-                client.emitter().send(SseEmitter.event()
-                        .name(eventName)
-                        .data(json, MediaType.APPLICATION_JSON));
-            } catch (IOException e) {
-                LOGGER.info("Failed to send to client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId, client);
-            }
-        }));
+        dispatcher.execute(() -> recipients.forEach(entry -> sendIfCurrent(entry.getKey(), entry.getValue(),
+                SseEmitter.event().name(eventName).data(json, MediaType.APPLICATION_JSON),
+                "Failed to send to client {}, removing: {}")));
+    }
+
+    /**
+     * Sends to a client captured earlier, unless it has since been replaced or removed (its emitter is then
+     * completed, and sending to it would throw). A failed send removes that client only and never stops the
+     * caller's loop over the other recipients.
+     */
+    private void sendIfCurrent(String clientId, SseClient client, SseEmitter.SseEventBuilder event,
+            String failureMessage) {
+        if (this.clients.get(clientId) != client) {
+            return;
+        }
+        try {
+            client.emitter().send(event);
+        } catch (IOException | IllegalStateException e) {
+            LOGGER.info(failureMessage, clientId, e.getMessage());
+            this.clients.remove(clientId, client);
+        }
     }
 
     public int getClientCount() {
@@ -262,15 +271,10 @@ public class SseService {
         }
         LOGGER.info("Sending heartbeat to {} clients", this.clients.size());
         this.clients.forEach((clientId, client) -> {
-            try {
-                LOGGER.debug("Sending heartbeat to {}", clientId);
-                client.emitter().send(SseEmitter.event()
-                        .name("heartbeat")
-                        .data("{}", MediaType.APPLICATION_JSON));
-            } catch (IOException e) {
-                LOGGER.info("Heartbeat failed for client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId, client);
-            }
+            LOGGER.debug("Sending heartbeat to {}", clientId);
+            sendIfCurrent(clientId, client,
+                    SseEmitter.event().name("heartbeat").data("{}", MediaType.APPLICATION_JSON),
+                    "Heartbeat failed for client {}, removing: {}");
         });
     }
 }

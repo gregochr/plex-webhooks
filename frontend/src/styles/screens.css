@@ -410,6 +410,23 @@
   text-align: right;
 }
 
+.setting-input-wide {
+  width: 180px;
+  text-align: left;
+}
+
+.daylight-state {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+}
+
+.daylight-now {
+  margin: var(--space-1) 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .setting-input[aria-invalid='true'] {
   border-color: var(--color-accent-700);
 }

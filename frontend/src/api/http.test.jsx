@@ -59,6 +59,28 @@ describe('apiWrite', () => {
     expect(init.headers['X-Requested-With']).toBe('XMLHttpRequest');
   });
 
+  it('puts the JSON body of a refusal on the ApiError, and null when it has none or is not JSON', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ field: 'daylight.zone', message: 'm' }, { status: 400 })
+      )
+      .mockResolvedValueOnce(new Response('', { status: 400 }))
+      .mockResolvedValueOnce(new Response('<html>nope</html>', { status: 500 }));
+
+    await expect(apiWrite('/api/config/daylight', { body: {} })).rejects.toMatchObject({
+      status: 400,
+      body: { field: 'daylight.zone', message: 'm' },
+    });
+    await expect(apiWrite('/api/config/daylight', { body: {} })).rejects.toMatchObject({
+      status: 400,
+      body: null,
+    });
+    await expect(apiWrite('/api/config/daylight', { body: {} })).rejects.toMatchObject({
+      status: 500,
+      body: null,
+    });
+  });
+
   it('rejects with an ApiError on a non-401 failure and never opens the dialog', async () => {
     fetchMock.mockResolvedValueOnce(new Response('', { status: 400 }));
     await expect(apiWrite('/api/config/hue-scene', { body: {} })).rejects.toBeInstanceOf(ApiError);

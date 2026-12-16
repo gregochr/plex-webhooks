@@ -102,6 +102,22 @@ Focus on:
   settings mirror, like the postcode before them (LAN-only, private deploy), so `SensitiveKeys` deliberately does not
   list them. solar-utils comes from JitPack only (the repository id is `jitpack`, scoped to `com.github.gregochr`
   by the resolver's groupId filter in `.mvn/`), pinned to a commit.
+- **The daylight settings are edited through their own endpoint, `PUT /api/config/daylight`, never through
+  `PUT /api/config/properties`.** One class, `DaylightRules`, says what is valid and is used by both the gate's reader
+  and the save, so they cannot disagree; the generic endpoint's whitelist stays the interval keys so it cannot skip
+  those checks. Every value must be made only of the characters its setting needs, on or off (a decimal number, digits, a zone id of `A-Za-z0-9/_+-` up to 64 long; `PropertiesRepository` writes values verbatim and does not escape a backslash, so a trailing one would join the next line on reload), otherwise `400` naming the field, never the value. Off needs no more than that (blank is fine, no range checks); on also needs values in range,
+  and all five keys go in one `saveProperties` so the live reload sees them together. It has the same protection as
+  the other config writes (HTTP Basic, no CSRF token, stateless). The dashboard's sun times come from
+  `DaylightGate.report()`, the same code and fail-open as the gate, not a second calculation. The keys stay out of
+  `SensitiveKeys` (coordinates are accepted on the LAN dashboard and in the settings mirror).
+- **Config carries a server revision; clients apply only newer.** Every configuration the server hands out
+  (`GET /api/config`, a save's answer, each `config` SSE event) carries `revision: {bootId, seq}`, taken in
+  `ConfigController` under the lock that also covers the change and the queuing of its event (events are then sent
+  in that order by one dispatcher in `SseService`). The dashboard's reducer applies a configuration only if its
+  `bootId` differs (the server restarted) or its `seq` is greater, whichever channel it came by. Client-side counting
+  cannot order two channels, so do not reintroduce it. A daylight refresh replaces only the daylight block and keeps
+  its own revision, so a whole config it overtook still brings the rest. `pendingWrite` (the optimistic-write
+  rollback token) is separate: it is about optimistic writes, not ordering.
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
 - **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans

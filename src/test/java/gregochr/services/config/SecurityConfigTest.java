@@ -40,6 +40,7 @@ import org.springframework.http.MediaType;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.Clock;
 import java.util.EnumMap;
@@ -50,6 +51,8 @@ import java.util.Map;
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -210,7 +213,8 @@ public class SecurityConfigTest {
     @Test
     public void testEveryConfigWriteRequiresAuth() throws Exception {
         for (String path : List.of("/api/config/hue-scene", "/api/config/plex-commands/movie",
-                "/api/config/properties", "/api/config/hue-enabled", "/api/config/anything-else")) {
+                "/api/config/properties", "/api/config/hue-enabled", "/api/config/daylight",
+                "/api/config/anything-else")) {
             mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isUnauthorized());
         }
@@ -263,7 +267,7 @@ public class SecurityConfigTest {
     @Test
     public void testEveryXhrWriteGetsBare401() throws Exception {
         for (String path : List.of("/api/config/hue-scene", "/api/config/plex-commands/movie",
-                "/api/config/properties")) {
+                "/api/config/properties", "/api/config/daylight")) {
             mockMvc.perform(put(path).header("X-Requested-With", "XMLHttpRequest")
                             .contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isUnauthorized())
@@ -327,6 +331,74 @@ public class SecurityConfigTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"enabled\":true}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    private static final String DAYLIGHT_BODY = "{\"enabled\":true,\"latitude\":\"10.5\",\"longitude\":\"20.5\","
+            + "\"offsetMinutes\":\"15\",\"zone\":\"UTC\"}";
+
+    @DisplayName("PUT /api/config/daylight returns 401 without credentials and saves nothing, with or without a "
+            + "valid body")
+    @Test
+    public void testPutDaylightNoAuth() throws Exception {
+        for (String body : List.of(DAYLIGHT_BODY, "{}")) {
+            mockMvc.perform(put("/api/config/daylight").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        verifyNoInteractions(propertiesRepository);
+    }
+
+    @DisplayName("PUT /api/config/daylight returns 401 for wrong credentials, wrong username, and an empty password")
+    @Test
+    public void testPutDaylightWrongCredentials() throws Exception {
+        for (RequestPostProcessor credentials : List.of(httpBasic("admin", "wrongpassword"),
+                httpBasic("root", "cinelight"), httpBasic("admin", ""))) {
+            mockMvc.perform(put("/api/config/daylight").with(credentials)
+                            .contentType(MediaType.APPLICATION_JSON).content(DAYLIGHT_BODY))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        verifyNoInteractions(propertiesRepository);
+    }
+
+    @DisplayName("PUT /api/config/daylight with valid credentials saves the five keys, with no CSRF token needed")
+    @Test
+    public void testPutDaylightWithAuth() throws Exception {
+        mockMvc.perform(put("/api/config/daylight")
+                        .with(httpBasic("admin", "cinelight"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(DAYLIGHT_BODY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hueIntegrationEnabled").value(true))
+                .andExpect(jsonPath("$.daylight.state").value("off"));
+
+        verify(propertiesRepository).saveProperties(Map.of("daylight.enabled", "true", "daylight.latitude", "10.5",
+                "daylight.longitude", "20.5", "daylight.offset-minutes", "15", "daylight.zone", "UTC"), null);
+    }
+
+    @DisplayName("PUT /api/config/daylight with valid credentials and an invalid body is a 400 naming the field")
+    @Test
+    public void testPutDaylightInvalidWithAuth() throws Exception {
+        mockMvc.perform(put("/api/config/daylight")
+                        .with(httpBasic("admin", "cinelight"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"latitude\":\"90\",\"longitude\":\"20.5\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.field").value("daylight.latitude"));
+
+        verifyNoInteractions(propertiesRepository);
+    }
+
+    @DisplayName("GET /api/config is public and carries the daylight block, with no credential in it")
+    @Test
+    public void testGetConfigCarriesDaylight() throws Exception {
+        String body = mockMvc.perform(get("/api/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.daylight.state").value("off"))
+                .andExpect(jsonPath("$.daylight.enabled").value(false))
+                .andReturn().getResponse().getContentAsString();
+
+        assertFalse(body.contains("SECRET-CANARY-1234"), body);
     }
 
     @DisplayName("POST /plex is accessible without authentication")

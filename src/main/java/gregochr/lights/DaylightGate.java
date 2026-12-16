@@ -24,6 +24,29 @@ import java.util.concurrent.atomic.AtomicReference;
 public class DaylightGate {
     private static final Logger LOGGER = LogManager.getLogger(DaylightGate.class);
 
+    /**
+     * Today's sun in the configured zone, and what the gate makes of the moment.
+     *
+     * @param sunrise     today's sunrise
+     * @param sunset      today's sunset
+     * @param lightFrom   sunrise plus the offset: the room counts as light from here
+     * @param lightUntil  sunset minus the offset: the room counts as dark from here
+     * @param daylightNow whether now is from {@code lightFrom} until before {@code lightUntil}
+     */
+    public record Today(ZonedDateTime sunrise, ZonedDateTime sunset, ZonedDateTime lightFrom,
+            ZonedDateTime lightUntil, boolean daylightNow) {
+    }
+
+    /**
+     * What the dashboard shows of the gate: one consistent read of the settings, and today's sun when the gate is
+     * on and the sun's times can be told.
+     *
+     * @param settings the settings the gate is working from
+     * @param today    today's sun; empty when the gate is off or fails open
+     */
+    public record Report(DaylightSettings.Snapshot settings, Optional<Today> today) {
+    }
+
     private final DaylightSettings settings;
     private final SunTimes sunTimes;
     private final Clock clock;
@@ -48,11 +71,21 @@ public class DaylightGate {
      * @return true only when the gate is on and the sun's times say it is light now
      */
     public boolean isDaylight() {
-        Optional<DaylightSettings.Active> active = settings.active();
-        if (active.isEmpty()) {
-            return false;
-        }
-        DaylightSettings.Active where = active.get();
+        return settings.active().flatMap(this::today).map(Today::daylightNow).orElse(false);
+    }
+
+    /**
+     * The settings and today's sun, for the dashboard. The sun is worked out exactly as {@link #isDaylight} does,
+     * including failing open (empty, with the same one warning a day), and only when the gate is on.
+     *
+     * @return the report
+     */
+    public Report report() {
+        DaylightSettings.Snapshot current = settings.snapshot();
+        return new Report(current, current.active().flatMap(this::today));
+    }
+
+    private Optional<Today> today(DaylightSettings.Active where) {
         ZonedDateTime now = clock.instant().atZone(where.zone());
         LocalDate today = now.toLocalDate();
         LocalDateTime sunrise;
@@ -62,15 +95,18 @@ public class DaylightGate {
             sunset = sunTimes.sunset(where.latitude(), where.longitude(), today, where.zone());
         } catch (RuntimeException e) {
             warnOncePerDay(today, "the sun times could not be worked out (" + e.getClass().getSimpleName() + ")");
-            return false;
+            return Optional.empty();
         }
         if (sunrise == null || sunset == null || !sunrise.isBefore(sunset)) {
             warnOncePerDay(today, "the sun does not rise and set today at this latitude");
-            return false;
+            return Optional.empty();
         }
-        ZonedDateTime lightFrom = sunrise.atZone(where.zone()).plus(where.offset());
-        ZonedDateTime lightUntil = sunset.atZone(where.zone()).minus(where.offset());
-        return !now.isBefore(lightFrom) && now.isBefore(lightUntil);
+        ZonedDateTime rises = sunrise.atZone(where.zone());
+        ZonedDateTime sets = sunset.atZone(where.zone());
+        ZonedDateTime lightFrom = rises.plus(where.offset());
+        ZonedDateTime lightUntil = sets.minus(where.offset());
+        boolean light = !now.isBefore(lightFrom) && now.isBefore(lightUntil);
+        return Optional.of(new Today(rises, sets, lightFrom, lightUntil, light));
     }
 
     private void warnOncePerDay(LocalDate today, String reason) {

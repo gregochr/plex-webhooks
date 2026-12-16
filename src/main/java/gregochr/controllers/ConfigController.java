@@ -1,5 +1,6 @@
 package gregochr.controllers;
 
+import gregochr.lights.DaylightRules;
 import gregochr.services.config.view.ClientConfig;
 import gregochr.services.config.view.ClientConfigService;
 import gregochr.services.config.ConfigService;
@@ -17,6 +18,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * REST endpoints under {@code /api/config}: read the dashboard configuration and change the Hue switch,
@@ -30,6 +33,22 @@ public class ConfigController {
     private final SseService sseService;
     private final ConfigurationViewService configurationViewService;
     private final ClientConfigService clientConfigService;
+    /**
+     * Held while a change is made, the snapshot of it is taken and the {@code config} event is queued, so that the
+     * events leave in the order the changes were made (a dashboard keeps the newest and drops what an event has
+     * overtaken). Queuing is quick: the sending itself is done by {@link SseService}'s one ordered dispatcher, off
+     * this lock.
+     */
+    private final Object changeOrder = new Object();
+    /** Made at startup: a client that sees it change knows the server restarted and {@code seq} began again. */
+    private final String bootId = UUID.randomUUID().toString();
+    private final AtomicLong seq = new AtomicLong();
+
+    /** A change to the configuration, made under {@link #changeOrder}. */
+    @FunctionalInterface
+    private interface Change {
+        void apply() throws IOException;
+    }
 
     /**
      * Creates the controller.
@@ -51,7 +70,9 @@ public class ConfigController {
     /** The dashboard configuration; the same shape the {@code config} SSE event carries. Credential-free. */
     @GetMapping
     public ClientConfig getConfig() {
-        return clientConfigService.snapshot();
+        synchronized (changeOrder) {
+            return stampedSnapshot();
+        }
     }
 
     /**
@@ -62,13 +83,34 @@ public class ConfigController {
     @PutMapping("/hue-enabled")
     public ClientConfig setHueEnabled(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
-        configService.setHueIntegrationEnabled(enabled);
 
-        return broadcastConfig();
+        synchronized (changeOrder) {
+            configService.setHueIntegrationEnabled(enabled);
+            return snapshotAndBroadcast();
+        }
     }
 
-    private ClientConfig broadcastConfig() {
-        ClientConfig config = clientConfigService.snapshot();
+    /** Makes a change, takes the snapshot of the result and queues its event, in that order, as one step. */
+    private ClientConfig changeAndBroadcast(Change change) throws IOException {
+        synchronized (changeOrder) {
+            change.apply();
+            return snapshotAndBroadcast();
+        }
+    }
+
+    /**
+     * A snapshot of the configuration, numbered. Every configuration the server hands out (this endpoint's answer,
+     * every save's answer, every {@code config} event) is stamped here, one number per snapshot under
+     * {@link #changeOrder}, so a dashboard that gets two of them, through whichever channel and in whatever order,
+     * can tell which is newer. Only under {@link #changeOrder}.
+     */
+    private ClientConfig stampedSnapshot() {
+        return clientConfigService.snapshot().withRevision(new ClientConfig.Revision(bootId, seq.incrementAndGet()));
+    }
+
+    /** Only under {@link #changeOrder}. */
+    private ClientConfig snapshotAndBroadcast() {
+        ClientConfig config = stampedSnapshot();
         sseService.broadcastConfig(config);
         return config;
     }
@@ -94,8 +136,7 @@ public class ConfigController {
             }
         }
 
-        configurationViewService.saveProperties(updates);
-        broadcastConfig();
+        changeAndBroadcast(() -> configurationViewService.saveProperties(updates));
 
         return ResponseEntity.ok(body);
     }
@@ -114,10 +155,44 @@ public class ConfigController {
             return ResponseEntity.badRequest().build();
         }
 
-        configurationViewService.saveProperties(Map.of(key, sceneId));
-        broadcastConfig();
+        changeAndBroadcast(() -> configurationViewService.saveProperties(Map.of(key, sceneId)));
 
         return ResponseEntity.ok(Map.of("key", key, "sceneId", sceneId));
+    }
+
+    /**
+     * The daylight gate's five settings, as the dashboard form sends them.
+     *
+     * @param enabled       whether the gate is on
+     * @param latitude      degrees north, as typed
+     * @param longitude     degrees east, as typed
+     * @param offsetMinutes minutes after sunrise and before sunset that already count as dark, as typed
+     * @param zone          the time zone id, as typed
+     */
+    public record DaylightRequest(Boolean enabled, String latitude, String longitude, String offsetMinutes,
+            String zone) {
+    }
+
+    /**
+     * Saves the daylight gate's settings: {@code PUT /api/config/daylight} with {@code enabled},
+     * {@code latitude}, {@code longitude}, {@code offsetMinutes} and {@code zone}. All five are written in one save,
+     * so the gate reloads them together. The rules are {@link DaylightRules}, the same ones the gate reads its
+     * settings with: switching it off needs nothing else, switching it on needs valid coordinates (and a valid
+     * offset and zone when given). Otherwise returns 400 with {@code {"field": "daylight.latitude", "message": ...}}
+     * naming the first bad setting (never its value) and writes nothing. On success returns the new configuration
+     * and broadcasts it.
+     */
+    @PutMapping("/daylight")
+    public ResponseEntity<Object> saveDaylight(@RequestBody DaylightRequest body) throws IOException {
+        Map<String, String> updates;
+        try {
+            updates = DaylightRules.checkedUpdates(body.enabled(), body.latitude(), body.longitude(),
+                    body.offsetMinutes(), body.zone());
+        } catch (DaylightRules.Invalid e) {
+            return ResponseEntity.badRequest().body(Map.of("field", e.key(), "message", e.getMessage()));
+        }
+
+        return ResponseEntity.ok(changeAndBroadcast(() -> configurationViewService.saveProperties(updates)));
     }
 
     /**

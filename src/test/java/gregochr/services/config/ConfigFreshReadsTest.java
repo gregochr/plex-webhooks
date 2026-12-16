@@ -10,6 +10,7 @@ import gregochr.controllers.ConfigController;
 import gregochr.controllers.ConfigSectionsController;
 import gregochr.lights.LightingSettings;
 import gregochr.services.sse.SseService;
+import gregochr.support.DaylightGates;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,8 @@ public class ConfigFreshReadsTest {
         ConfigService configService = new ConfigService();
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new ConfigController(configService, mock(SseService.class), viewService,
-                        new ClientConfigService(configService, lightingSettings, plexCommandConfig)),
+                        new ClientConfigService(configService, lightingSettings, plexCommandConfig,
+                                DaylightGates.off())),
                 new ConfigSectionsController(new ConfigSectionsService(viewService, false))).build();
     }
 

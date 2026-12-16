@@ -10,11 +10,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("Daylight settings")
@@ -184,9 +187,11 @@ class DaylightSettingsTest {
     @Test
     void otherUpdatesAreIgnored() {
         DaylightSettings settings = new DaylightSettings("true", "12.5", "-34.25", "", "");
+        DaylightSettings.Snapshot before = settings.snapshot();
         try (LogCapture log = new LogCapture(DaylightSettings.class)) {
             update(settings, "hue.group", "rooms/lounge");
 
+            assertSame(before, settings.snapshot());
             assertTrue(settings.active().isPresent());
             assertTrue(log.warnings().isEmpty());
         }
@@ -239,5 +244,63 @@ class DaylightSettingsTest {
 
             assertEquals(1, log.warnings().size());
         }
+    }
+
+    @DisplayName("The snapshot holds the five values trimmed, in order, with a null as empty, and cannot be changed")
+    @Test
+    void snapshotValues() {
+        DaylightSettings.Snapshot snapshot = new DaylightSettings(" true ", " 12.5", "-34.25 ", null, " Asia/Tokyo ")
+                .snapshot();
+
+        assertEquals(List.of("daylight.enabled", "daylight.latitude", "daylight.longitude",
+                "daylight.offset-minutes", "daylight.zone"), List.copyOf(snapshot.values().keySet()));
+        assertEquals(List.of("true", "12.5", "-34.25", "", "Asia/Tokyo"), List.copyOf(snapshot.values().values()));
+        assertThrows(UnsupportedOperationException.class, () -> snapshot.values().put("daylight.zone", "UTC"));
+    }
+
+    @DisplayName("The snapshot says the gate is on, with no problem, when the settings are good")
+    @Test
+    void snapshotOn() {
+        DaylightSettings.Snapshot snapshot = new DaylightSettings("true", "12.5", "-34.25", "", "").snapshot();
+
+        assertTrue(snapshot.active().isPresent());
+        assertEquals(Optional.empty(), snapshot.problem());
+    }
+
+    @DisplayName("The snapshot says the gate is simply off, with no problem, when it is switched off")
+    @Test
+    void snapshotOff() {
+        DaylightSettings.Snapshot snapshot = new DaylightSettings("false", "nonsense", "", "", "").snapshot();
+
+        assertEquals(Optional.empty(), snapshot.active());
+        assertEquals(Optional.empty(), snapshot.problem());
+        assertEquals("nonsense", snapshot.values().get("daylight.latitude"));
+    }
+
+    @DisplayName("The snapshot names the problem, never the value, when a setting is wrong")
+    @Test
+    void snapshotProblem() {
+        DaylightSettings.Snapshot snapshot = new DaylightSettings("true", "BAD-CANARY", "20.5", "", "").snapshot();
+
+        assertEquals(Optional.empty(), snapshot.active());
+        assertEquals(Optional.of("daylight.latitude is not a number"), snapshot.problem());
+    }
+
+    @DisplayName("A reload replaces the whole snapshot at once: values, state and problem together")
+    @Test
+    void reloadSwapsTheSnapshotWhole() {
+        DaylightSettings settings = new DaylightSettings("true", "99", "20.5", "", "");
+        DaylightSettings.Snapshot before = settings.snapshot();
+
+        settings.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("daylight.latitude", "12.5",
+                "daylight.zone", "UTC")));
+        DaylightSettings.Snapshot after = settings.snapshot();
+
+        assertEquals("99", before.values().get("daylight.latitude"));
+        assertTrue(before.problem().isPresent());
+        assertEquals("12.5", after.values().get("daylight.latitude"));
+        assertEquals("UTC", after.values().get("daylight.zone"));
+        assertEquals(Optional.empty(), after.problem());
+        assertEquals(after.active(), settings.active());
     }
 }

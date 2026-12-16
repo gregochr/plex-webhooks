@@ -112,6 +112,14 @@ direction: **3a desktop / 3b mobile**, one responsive page.
 `{hueIntegrationEnabled, scenes: {start, stop}, plexCommands: {type → map}}`, and `GET /api/config` returns the
 same shape (still credential-free; assert it in a test).
 
+**Config revision.** Every configuration the server hands out (`GET /api/config`, the answer to a config-returning
+save, every `config` event) also carries `revision: {bootId, seq}`. `ConfigController` numbers each snapshot under the
+same lock as the change and the queuing of its event: `bootId` is random per server run, `seq` rises by one per
+snapshot (reads included, so a later read of the sun's position is later). A dashboard applies a configuration only
+if its `bootId` differs from the one shown (the server restarted) or its `seq` is greater; an equal or older one is
+dropped. A daylight refresh (a `GET`) replaces only the daylight block and moves a separate daylight revision, so a
+whole configuration it overtook still brings the rest.
+
 **Tests (PR 1).** Every outcome branch (including the reordered unsupported check and the unknown-type case),
 `PlexPayloadSanitizer`, `PlaybackHistory` (cap, newest first, non-media excluded; concurrency via a latch and an
 executor, **no `Thread.sleep`**, per `test-standards.md`), the `NowPlaying` state machine (scrobble leaves state,
@@ -268,6 +276,11 @@ Detail, settled when PR 3b was planned (frontend only, no Java change):
   Intervals are the `writable` items, shown and edited in whole seconds (1 to 86 400), sent as milliseconds to
   `PUT /api/config/properties`; Save is disabled until a value changes and all are valid, Cancel restores.
   Credentials are the `secret` items, as Set / Not set, with the note that values never reach the browser.
+  **Daylight** (added after the plan): a switch, latitude, longitude, offset in minutes and time zone, saved with
+  one `PUT /api/config/daylight` (not optimistic: the server's answer, the new config, replaces it). The checks
+  mirror `DaylightRules`, shown inline per field; a `400` naming a field is shown against it. Beneath: the gate's
+  state (On, Off, or Off because the problem), today's sunrise and sunset, the window that counts as light, and
+  "Daylight now" or "Dark now" (see dev-and-testing.md "Daylight gate").
 - **Debug (screen 20d).** Integrate Hue (`PUT /api/config/hue-enabled`), Show all Hue resource types (a
   per-browser preference in `localStorage`, read and written inside try/catch), Test Hue connection
   (`GET /api/hue/test-connection`, result shown inline), and Send test event (event, media type, optional title;

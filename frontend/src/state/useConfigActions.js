@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { apiWrite } from '../api/http';
+import { apiGet, apiWrite } from '../api/http';
 import { SCENE_KEYS, sceneSlot } from '../lib/scenes';
 import { toggleEvent, toggleGroup } from '../lib/rules';
 
@@ -81,6 +81,36 @@ export function useConfigActions({ config, scenes, dispatch }) {
     [commit, config]
   );
 
+  /**
+   * Saves the daylight gate's settings. Not optimistic: the server checks them, and its answer (the new config,
+   * with the gate's state and today's sun) is applied if it is newer than the config shown (the reducer decides:
+   * this save's own event may already have brought it). Rejects when it refuses or the sign-in is cancelled.
+   */
+  const saveDaylight = useCallback(
+    async (body) => {
+      const saved = await apiWrite('/api/config/daylight', { body });
+      dispatch({ type: 'config', data: saved });
+      return saved;
+    },
+    [dispatch]
+  );
+
+  /**
+   * Re-reads the daylight report (state, today's sun, whether it is light now), which goes stale as the day
+   * moves on. Only the `daylight` block is taken, and the reducer applies it only if its revision is newer than
+   * the report shown. A failed fetch changes nothing.
+   */
+  const refreshDaylight = useCallback(async () => {
+    try {
+      const fresh = await apiGet('/api/config');
+      if (fresh?.daylight && fresh.revision) {
+        dispatch({ type: 'daylight', daylight: fresh.daylight, revision: fresh.revision });
+      }
+    } catch {
+      // A failed fetch changes nothing; the next refresh tries again.
+    }
+  }, [dispatch]);
+
   /** Flips a phrase of a media type's rule; the write carries the type's full map. */
   const toggleRule = useCallback(
     (type, group) => {
@@ -92,5 +122,14 @@ export function useConfigActions({ config, scenes, dispatch }) {
     [config, writeMap]
   );
 
-  return { cycleScene, setScene, toggleRule, toggleCell, setHueEnabled, failed };
+  return {
+    cycleScene,
+    setScene,
+    toggleRule,
+    toggleCell,
+    setHueEnabled,
+    saveDaylight,
+    refreshDaylight,
+    failed,
+  };
 }

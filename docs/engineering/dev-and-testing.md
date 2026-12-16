@@ -33,7 +33,8 @@ src/main/java/gregochr/
 ├── Main.java
 ├── homecontrol/      HomeControlHue, the client of home-control's hue-service
 ├── lights/           PlaybackLights (what the lights do per Plex event), LightingSettings, LightingStartupCheck,
-│                     DaylightGate + DaylightSettings + SunTimes (the daylight gate; SolarSunTimes wraps solar-utils)
+│                     DaylightGate + DaylightSettings + DaylightRules + SunTimes (the daylight gate and its one set of
+│                     validity rules; SolarSunTimes wraps solar-utils)
 ├── commands/         PlexEvent, PlexOutcome, PlexMediaType, PlexCommandConfig*, the vocabulary of a command;
 │                     execution/ (PlexCommand, PlexCommandFactory: running one command against the lights)
 ├── controllers/      PlexController (POST /plex), ConfigController (/api/config/**), ConfigSectionsController (/api/config/sections),
@@ -344,7 +345,25 @@ a refusal is the outcome `IGNORED_DAYLIGHT` ("Ignored · daylight" on the dashbo
   `daylight.longitude` (required when on), `daylight.offset-minutes` (0 to 180, default 0: the room counts as dark
   that long before sunset and after sunrise) and `daylight.zone` (default `Europe/London`). Any invalid or missing
   value turns the gate off with one warning per distinct set of values (the setting and the problem, never the
-  value); it never fails startup.
+  value); it never fails startup. What counts as valid is one class, `DaylightRules`, used by the gate's reader and
+  by the dashboard's save, so the two cannot disagree.
+- **Edit it on the dashboard** (Config, "Daylight"): `PUT /api/config/daylight` with
+  `{"enabled": true, "latitude": "..", "longitude": "..", "offsetMinutes": "..", "zone": ".."}` (the values as text;
+  numbers are accepted too). Same protection as every `PUT /api/config/**`: HTTP Basic, no CSRF token (stateless, no
+  cookies). Off is saved even with no coordinates and needs no range checks; but on or off, a value that is not made
+  only of the characters its setting needs (a decimal number, digits, a zone id of `A-Za-z0-9/_+-` up to 64 long: no
+  backslash, `=`, `:`, `#`, `!`, space or line break, because `PropertiesRepository` writes values verbatim and a
+  trailing backslash would join the next line on reload) is a `400`, as is, on, a missing or out-of-range value: `400` with `{"field": "daylight.latitude", "message": "daylight.latitude is
+  required"}` (the setting and the problem, never the value) and nothing is written. A good save writes all five keys
+  in one `saveProperties` call, so the live reload sees them together, then broadcasts the config. The generic
+  `PUT /api/config/properties` still refuses these keys: its whitelist is the interval keys only, so the checks
+  cannot be skipped. You can still edit the file by hand; the dashboard shows what the gate read.
+- **What the dashboard shows** (the `daylight` block of `GET /api/config` and the `config` SSE event): the five saved
+  values as text, `state` (`on` or `off`), `problem` (why it is off when a setting is wrong, from
+  `DaylightSettings`, never the raw value) and, only while the gate is on and the sun can be worked out, `sun`:
+  today's `sunrise`, `sunset`, `lightFrom` (sunrise + offset), `lightUntil` (sunset - offset) as `HH:mm` in the
+  configured zone and `daylightNow`. It comes from `DaylightGate.report()`, the same code (and the same fail-open and
+  once-a-day warning) as `isDaylight()`, with the injected `Clock`. `daylightNow` is as of the snapshot, not live.
 - **Decision.** Light from sunrise + offset until sunset - offset, on the date in the configured zone (worked out from
   the injected `Clock`, never the container's zone), with the offset as elapsed time. Sunrise and sunset come
   through the `SunTimes` seam (`SolarSunTimes` wraps solar-utils' `SolarCalculator`, which is offline). If sunrise is
@@ -354,7 +373,9 @@ a refusal is the outcome `IGNORED_DAYLIGHT` ("Ignored · daylight" on the dashbo
   and the ±65° limit (`DaylightSettings`). A session-level decision (dim a whole film or none of it) is not built:
   a film started in daylight is not dimmed, a pause still recalls the stop scene, and a resume after dark dims.
 - **The coordinates are not credentials.** They appear on the dashboard and in the settings mirror (the database
-  copy of the settings file), as the old postcode did; the deploy is LAN-only and private.
+  copy of the settings file), as the old postcode did; the deploy is LAN-only and private. So the five `daylight.*`
+  keys are deliberately not in `SensitiveKeys` (`SensitiveKeysTest` pins that), and `scripts/settings-export.sh`
+  prints them like any other setting.
 - **solar-utils comes from JitPack**, pinned to a commit (`com.github.gregochr:solar-utils:3625e28a0b`; the tag has
   moved once). The repository id is `jitpack`, never `github` (CI's `settings.xml` carries `GITHUB_TOKEN` for that
   id). `.mvn/maven.config` switches on the resolver's `groupId` filter and `.mvn/rrf/groupId-jitpack.txt` allows

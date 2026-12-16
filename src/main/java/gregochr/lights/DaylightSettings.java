@@ -7,9 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -17,7 +17,8 @@ import java.util.Optional;
 /**
  * The daylight gate's settings, hot-reloaded like {@link LightingSettings}: {@code daylight.enabled} (default off),
  * {@code daylight.latitude} and {@code daylight.longitude} (required when on), {@code daylight.offset-minutes}
- * (0 to 180, default 0) and {@code daylight.zone} (default {@value #DEFAULT_ZONE}).
+ * (0 to 180, default 0) and {@code daylight.zone} (default {@value DaylightRules#DEFAULT_ZONE}). What counts as
+ * valid is {@link DaylightRules}, which the dashboard's save uses too.
  *
  * <p>The gate is on only when the settings are complete and valid. An invalid or missing value turns it off and logs
  * one warning per distinct set of values (naming the setting and the problem, never the value), never a startup
@@ -26,19 +27,6 @@ import java.util.Optional;
 @Component
 public class DaylightSettings {
     private static final Logger LOGGER = LogManager.getLogger(DaylightSettings.class);
-
-    /** The zone used when {@code daylight.zone} is not set. */
-    static final String DEFAULT_ZONE = "Europe/London";
-    /** The furthest latitude, north or south, where the calculation is reliable: beyond it the gate is off. */
-    static final double MAX_LATITUDE = 65;
-    /** The longest offset, in minutes. */
-    static final int MAX_OFFSET_MINUTES = 180;
-
-    private static final String ENABLED = "daylight.enabled";
-    private static final String LATITUDE = "daylight.latitude";
-    private static final String LONGITUDE = "daylight.longitude";
-    private static final String OFFSET = "daylight.offset-minutes";
-    private static final String ZONE = "daylight.zone";
 
     /**
      * A valid, enabled gate.
@@ -51,8 +39,18 @@ public class DaylightSettings {
     public record Active(double latitude, double longitude, Duration offset, ZoneId zone) {
     }
 
+    /**
+     * Everything the settings say at one moment, swapped in whole so a reader never sees half of a reload.
+     *
+     * @param values  the five saved values by key, trimmed; empty when not set
+     * @param active  the settings when the gate is on, empty when it is off or not valid
+     * @param problem why the gate is off when a setting is wrong (the setting and the problem, never the value)
+     */
+    public record Snapshot(Map<String, String> values, Optional<Active> active, Optional<String> problem) {
+    }
+
     private final Map<String, String> raw = new LinkedHashMap<>();
-    private volatile Optional<Active> active = Optional.empty();
+    private volatile Snapshot snapshot;
     private String lastWarned;
 
     /**
@@ -70,11 +68,11 @@ public class DaylightSettings {
             @Value("${daylight.longitude:}") String longitude,
             @Value("${daylight.offset-minutes:}") String offset,
             @Value("${daylight.zone:}") String zone) {
-        raw.put(ENABLED, enabled);
-        raw.put(LATITUDE, latitude);
-        raw.put(LONGITUDE, longitude);
-        raw.put(OFFSET, offset);
-        raw.put(ZONE, zone);
+        raw.put(DaylightRules.ENABLED, enabled);
+        raw.put(DaylightRules.LATITUDE, latitude);
+        raw.put(DaylightRules.LONGITUDE, longitude);
+        raw.put(DaylightRules.OFFSET, offset);
+        raw.put(DaylightRules.ZONE, zone);
         resolve();
     }
 
@@ -104,80 +102,35 @@ public class DaylightSettings {
      * @return the active settings
      */
     public Optional<Active> active() {
-        return active;
+        return snapshot.active();
+    }
+
+    /**
+     * The saved values, whether the gate is on and, when a setting is wrong, why it is off: one consistent view.
+     *
+     * @return the current settings
+     */
+    public Snapshot snapshot() {
+        return snapshot;
     }
 
     private void resolve() {
+        Map<String, String> values = new LinkedHashMap<>();
+        raw.forEach((key, value) -> values.put(key, value == null ? "" : value.trim()));
         String problem = null;
         Optional<Active> resolved = Optional.empty();
         try {
-            resolved = parse();
-        } catch (IllegalArgumentException e) {
+            resolved = DaylightRules.parse(values);
+        } catch (DaylightRules.Invalid e) {
             problem = e.getMessage();
         }
-        active = resolved;
-        String signature = String.join("\n", raw.values().stream().map(DaylightSettings::trim).toList());
+        snapshot = new Snapshot(Collections.unmodifiableMap(values), resolved, Optional.ofNullable(problem));
+        String signature = String.join("\n", values.values());
         if (problem == null) {
             lastWarned = null;
         } else if (!signature.equals(lastWarned)) {
             lastWarned = signature;
             LOGGER.warn("[ The daylight gate is off, so the lights act at any time: {} ]", problem);
         }
-    }
-
-    /** The settings when the gate is on, empty when it is off; throws, naming the first bad setting, when invalid. */
-    private Optional<Active> parse() {
-        String enabled = trim(raw.get(ENABLED));
-        if (enabled.isEmpty() || "false".equalsIgnoreCase(enabled)) {
-            return Optional.empty();
-        }
-        if (!"true".equalsIgnoreCase(enabled)) {
-            throw new IllegalArgumentException(ENABLED + " must be true or false");
-        }
-        return Optional.of(new Active(number(LATITUDE, -MAX_LATITUDE, MAX_LATITUDE), number(LONGITUDE, -180, 180),
-                Duration.ofMinutes(offsetMinutes()), zone()));
-    }
-
-    private double number(String key, double min, double max) {
-        String value = trim(raw.get(key));
-        double parsed;
-        try {
-            parsed = Double.parseDouble(value);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(key + (value.isEmpty() ? " is required" : " is not a number"), e);
-        }
-        if (parsed < min || parsed > max || Double.isNaN(parsed)) {
-            throw new IllegalArgumentException(key + " must be between " + min + " and " + max);
-        }
-        return parsed;
-    }
-
-    private int offsetMinutes() {
-        String value = trim(raw.get(OFFSET));
-        if (value.isEmpty()) {
-            return 0;
-        }
-        try {
-            int parsed = Integer.parseInt(value);
-            if (parsed >= 0 && parsed <= MAX_OFFSET_MINUTES) {
-                return parsed;
-            }
-        } catch (NumberFormatException e) {
-            LOGGER.debug("[ {} is not a whole number ]", OFFSET);
-        }
-        throw new IllegalArgumentException(OFFSET + " must be a whole number from 0 to " + MAX_OFFSET_MINUTES);
-    }
-
-    private ZoneId zone() {
-        String value = trim(raw.get(ZONE));
-        try {
-            return ZoneId.of(value.isEmpty() ? DEFAULT_ZONE : value);
-        } catch (DateTimeException e) {
-            throw new IllegalArgumentException(ZONE + " is not a time zone", e);
-        }
-    }
-
-    private static String trim(String value) {
-        return value == null ? "" : value.trim();
     }
 }

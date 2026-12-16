@@ -3,7 +3,17 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { FakeEventSource, stubFetch } from './test/fakeEventSource';
-import { MOVIE_NIGHT, RELAX, config, history, idle, routes, stubWidth } from './test/fixtures';
+import {
+  MOVIE_NIGHT,
+  RELAX,
+  config,
+  daylightOff,
+  daylightOn,
+  history,
+  idle,
+  routes,
+  stubWidth,
+} from './test/fixtures';
 
 const SECRET = 's3cr3t-VALUE-123';
 
@@ -554,7 +564,273 @@ describe('Config', () => {
     expect(screen.getByRole('checkbox', { name: 'TV show scrobble' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'TV show stop' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Photo resume' })).not.toBeChecked();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(25);
+    // 25 in the matrix, and the daylight switch.
+    expect(screen.getAllByRole('checkbox')).toHaveLength(26);
+  });
+
+  it('has a Daylight section showing the saved gate', async () => {
+    await open('#/config', { '/api/config': { ...config, daylight: daylightOn } });
+    expect(await screen.findByRole('heading', { name: 'Daylight' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('10.5');
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+  });
+
+  describe('config revisions', () => {
+    const dark = { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } };
+    const numbered = (seq, daylight, bootId = 'b1') => ({
+      ...config,
+      daylight,
+      revision: { bootId, seq },
+    });
+    const visible = () => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const pageShown = () =>
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+    /** Holds back the answer to GET /api/config until released; everything else goes to the stub. */
+    const holdConfigGet = (fetchStub) => {
+      const held = deferred();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url, init) => (url === '/api/config' ? held.promise : fetchStub(url, init)))
+      );
+      return held;
+    };
+
+    it('re-reads the daylight report when the page is shown again, and leaves the rest of the config', async () => {
+      let answer = numbered(1, dark);
+      await open('#/config', { '/api/config': () => answer });
+      expect(await screen.findByText('Dark now')).toBeInTheDocument();
+      answer = { ...numbered(2, daylightOn), scenes: { start: 'x', stop: 'y' } };
+      const visibility = visible();
+
+      pageShown();
+
+      expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Movie play' })).toBeChecked();
+      visibility.mockRestore();
+    });
+
+    it('rolls a cancelled sign-in back over a daylight refresh, keeping the new report', async () => {
+      let answer = numbered(1, dark);
+      const { user } = await open('#/config', {
+        '/api/config': () => answer,
+        '/api/config/plex-commands/movie': new Response('', { status: 401 }),
+      });
+      expect(await screen.findByText('Dark now')).toBeInTheDocument();
+      await user.click(screen.getByRole('checkbox', { name: 'Movie play' }));
+      expect(screen.getByRole('checkbox', { name: 'Movie play' })).not.toBeChecked();
+      await screen.findByRole('dialog', { name: /sign in/i });
+      answer = numbered(2, daylightOn);
+      const visibility = visible();
+      pageShown();
+      expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+
+      await user.click(
+        within(screen.getByRole('dialog', { name: /sign in/i })).getByRole('button', {
+          name: 'Cancel',
+        })
+      );
+
+      expect(await screen.findByText('That change was not saved.')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Movie play' })).toBeChecked();
+      expect(screen.getByText('Daylight now')).toBeInTheDocument();
+      visibility.mockRestore();
+    });
+
+    it('drops a refresh that an SSE config overtook, keeping the newer daylight block', async () => {
+      const { fetchStub } = await open('#/config', { '/api/config': numbered(1, dark) });
+      expect(await screen.findByText('Dark now')).toBeInTheDocument();
+      const held = holdConfigGet(fetchStub);
+      const visibility = visible();
+      pageShown();
+
+      act(() => {
+        FakeEventSource.last.emit('config', numbered(3, daylightOn));
+      });
+      expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+      await act(async () => held.resolve(Response.json(numbered(2, dark))));
+
+      expect(screen.getByText('Daylight now')).toBeInTheDocument();
+      expect(screen.queryByText('Dark now')).not.toBeInTheDocument();
+      visibility.mockRestore();
+    });
+
+    it('adopts a restarted server: another boot id with a lower revision is newer', async () => {
+      await open('#/config', { '/api/config': numbered(40, dark) });
+      expect(await screen.findByText('Dark now')).toBeInTheDocument();
+
+      act(() => {
+        FakeEventSource.last.emit('config', numbered(1, daylightOn, 'b2'));
+      });
+      expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+      act(() => {
+        FakeEventSource.last.emit('config', numbered(39, dark, 'b1'));
+      });
+
+      expect(await screen.findByText('Dark now')).toBeInTheDocument();
+    });
+
+    describe('a daylight save racing an SSE config', () => {
+      const others = (seq) => numbered(seq, { ...daylightOn, latitude: '33.3' });
+      const answer = (seq) => numbered(seq, { ...dark, latitude: '11' });
+
+      async function startSave(put) {
+        const { user, fetchStub } = await open('#/config', {
+          '/api/config': numbered(1, daylightOff),
+        });
+        await screen.findByLabelText('Latitude');
+        vi.stubGlobal(
+          'fetch',
+          vi.fn((url, init) =>
+            url === '/api/config/daylight' ? put.promise : fetchStub(url, init)
+          )
+        );
+        await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+        await user.type(screen.getByLabelText('Latitude'), '11');
+        await user.type(screen.getByLabelText('Longitude'), '22');
+        await user.click(screen.getByRole('button', { name: 'Save daylight' }));
+      }
+
+      it('keeps the newer save answer when an older SSE config is delivered after it', async () => {
+        const put = deferred();
+        await startSave(put);
+
+        await act(async () => put.resolve(Response.json(answer(3))));
+        expect(await screen.findByLabelText('Latitude')).toHaveValue('11');
+        act(() => {
+          FakeEventSource.last.emit('config', others(2));
+        });
+
+        expect(screen.getByLabelText('Latitude')).toHaveValue('11');
+        expect(screen.getByLabelText('Latitude')).toBeEnabled();
+      });
+
+      it('applies a newer SSE config after an older save answer', async () => {
+        const put = deferred();
+        await startSave(put);
+
+        await act(async () => put.resolve(Response.json(answer(2))));
+        expect(await screen.findByLabelText('Latitude')).toHaveValue('11');
+        act(() => {
+          FakeEventSource.last.emit('config', others(3));
+        });
+
+        expect(await screen.findByDisplayValue('33.3')).toBeInTheDocument();
+      });
+
+      it('keeps the SSE config that arrived before an older save answer', async () => {
+        const put = deferred();
+        await startSave(put);
+
+        act(() => {
+          FakeEventSource.last.emit('config', others(3));
+        });
+        await act(async () => put.resolve(Response.json(answer(2))));
+
+        expect(await screen.findByDisplayValue('33.3')).toBeInTheDocument();
+        expect(screen.getByLabelText('Latitude')).toBeEnabled();
+      });
+
+      it('applies the save answer when no SSE config arrived (stream down)', async () => {
+        const put = deferred();
+        await startSave(put);
+
+        await act(async () => put.resolve(Response.json(answer(2))));
+
+        expect(await screen.findByLabelText('Latitude')).toHaveValue('11');
+      });
+
+      it('still shows the field error and unlocks the form when the save is refused after an SSE config', async () => {
+        const put = deferred();
+        await startSave(put);
+
+        act(() => {
+          FakeEventSource.last.emit('config', others(3));
+        });
+        await act(async () =>
+          put.resolve(
+            Response.json(
+              { field: 'daylight.latitude', message: 'latitude refused' },
+              { status: 400 }
+            )
+          )
+        );
+
+        expect(await screen.findByText('latitude refused')).toBeInTheDocument();
+        expect(screen.getByLabelText('Latitude')).toBeEnabled();
+      });
+    });
+  });
+
+  it('waits for the config before showing the daylight settings', async () => {
+    await open('#/config', { '/api/config': undefined });
+    expect(await screen.findByText('Loading the daylight settings…')).toBeInTheDocument();
+  });
+
+  it('saves the daylight settings with one PUT, then shows the answer without waiting for an event', async () => {
+    const saved = {
+      ...config,
+      daylight: { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } },
+    };
+    const { user, fetchStub } = await open('#/config', { '/api/config/daylight': respond(saved) });
+    await user.click(await screen.findByRole('checkbox', { name: /Leave play and resume/ }));
+    await user.type(screen.getByLabelText('Latitude'), '10.5');
+    await user.type(screen.getByLabelText('Longitude'), '-20.5');
+    await user.type(screen.getByLabelText('Offset'), '30');
+    await user.type(screen.getByLabelText('Time zone'), 'Asia/Tokyo');
+    await user.click(screen.getByRole('button', { name: 'Save daylight' }));
+
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
+    expect(writes(fetchStub)).toHaveLength(1);
+    expect(writes(fetchStub)[0].url).toBe('/api/config/daylight');
+    expect(writes(fetchStub)[0].init.method).toBe('PUT');
+    expect(lastBody(fetchStub)).toEqual({
+      enabled: true,
+      latitude: '10.5',
+      longitude: '-20.5',
+      offsetMinutes: '30',
+      zone: 'Asia/Tokyo',
+    });
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+    expect(screen.getByText('Dark now')).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal against the field, and leaves the saved gate as it was", async () => {
+    const { user } = await open('#/config', {
+      '/api/config': { ...config, daylight: daylightOn },
+      '/api/config/daylight': respond(
+        { field: 'daylight.latitude', message: 'daylight.latitude must be between -65.0 and 65.0' },
+        400
+      ),
+    });
+    const latitude = await screen.findByLabelText('Latitude');
+    await user.clear(latitude);
+    await user.type(latitude, '64');
+    await user.click(screen.getByRole('button', { name: 'Save daylight' }));
+
+    expect(
+      await screen.findByText('daylight.latitude must be between -65.0 and 65.0')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+  });
+
+  it('follows a config event from the server (another dashboard saved)', async () => {
+    await open('#/config');
+    await screen.findByText('Gate: Off');
+    act(() => {
+      FakeEventSource.last.emit('config', { ...config, daylight: daylightOn });
+    });
+    expect(await screen.findByText('Gate: On')).toBeInTheDocument();
+    expect(screen.getByLabelText('Longitude')).toHaveValue('-20.5');
   });
 
   it('writes one PUT per change, with the type full map, optimistically', async () => {

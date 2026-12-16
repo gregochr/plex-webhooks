@@ -22,8 +22,12 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.LongFunction;
 
 /**
@@ -45,6 +49,8 @@ public class SseService {
     private final ScheduledTaskManager scheduledTaskManager;
     private final Clock clock;
     private final LongFunction<SseEmitter> emitterFactory;
+    private final Executor dispatcher;
+    private final ExecutorService ownDispatcher;
 
     /**
      * Creates the service as Spring wires it, with real {@link SseEmitter}s.
@@ -56,14 +62,26 @@ public class SseService {
     @Autowired
     public SseService(@Value("${sse.heartbeat-interval}") long intervalMs, TaskScheduler taskScheduler,
             Clock clock) {
-        this(intervalMs, taskScheduler, clock, SseEmitter::new);
+        this(intervalMs, taskScheduler, clock, SseEmitter::new, newDispatcher());
     }
 
     /** Lets tests supply the emitters, so they can record what is sent and simulate a failing client. */
     SseService(long intervalMs, TaskScheduler taskScheduler, Clock clock,
             LongFunction<SseEmitter> emitterFactory) {
+        this(intervalMs, taskScheduler, clock, emitterFactory, null);
+    }
+
+    /**
+     * As above, with the dispatcher that sends the broadcast events. Null sends on the calling thread, which is
+     * what the tests of the sending itself want; otherwise it must be a single-threaded executor, so that events
+     * leave in the order they were queued.
+     */
+    SseService(long intervalMs, TaskScheduler taskScheduler, Clock clock,
+            LongFunction<SseEmitter> emitterFactory, ExecutorService ordered) {
         this.clock = clock;
         this.emitterFactory = emitterFactory;
+        this.ownDispatcher = ordered;
+        this.dispatcher = ordered == null ? Runnable::run : ordered;
         this.scheduledTaskManager = new ScheduledTaskManager(taskScheduler, clock,
                 intervalMs, "sse.heartbeat-interval", "heartbeat", this::heartbeat, LOGGER);
     }
@@ -78,6 +96,17 @@ public class SseService {
     @PreDestroy
     public void destroy() {
         scheduledTaskManager.shutdown();
+        if (ownDispatcher != null) {
+            ownDispatcher.shutdown();
+        }
+    }
+
+    static ExecutorService newDispatcher() {
+        return Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "sse-dispatcher");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     /**
@@ -185,16 +214,32 @@ public class SseService {
             return;
         }
 
-        this.clients.forEach((clientId, client) -> {
-            try {
-                client.emitter().send(SseEmitter.event()
-                        .name(eventName)
-                        .data(json, MediaType.APPLICATION_JSON));
-            } catch (IOException e) {
-                LOGGER.info("Failed to send to client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId);
-            }
-        });
+        // Serialised and the recipients fixed here, queued in call order, sent by the one dispatcher: events reach
+        // every client in the order they were broadcast, a client that connects while the dispatcher is backed up
+        // gets only later events (it seeds its state from a snapshot), and a slow client holds up only the
+        // dispatcher.
+        List<Map.Entry<String, SseClient>> recipients = List.copyOf(this.clients.entrySet());
+        dispatcher.execute(() -> recipients.forEach(entry -> sendIfCurrent(entry.getKey(), entry.getValue(),
+                SseEmitter.event().name(eventName).data(json, MediaType.APPLICATION_JSON),
+                "Failed to send to client {}, removing: {}")));
+    }
+
+    /**
+     * Sends to a client captured earlier, unless it has since been replaced or removed (its emitter is then
+     * completed, and sending to it would throw). A failed send removes that client only and never stops the
+     * caller's loop over the other recipients.
+     */
+    private void sendIfCurrent(String clientId, SseClient client, SseEmitter.SseEventBuilder event,
+            String failureMessage) {
+        if (this.clients.get(clientId) != client) {
+            return;
+        }
+        try {
+            client.emitter().send(event);
+        } catch (IOException | IllegalStateException e) {
+            LOGGER.info(failureMessage, clientId, e.getMessage());
+            this.clients.remove(clientId, client);
+        }
     }
 
     public int getClientCount() {
@@ -226,15 +271,10 @@ public class SseService {
         }
         LOGGER.info("Sending heartbeat to {} clients", this.clients.size());
         this.clients.forEach((clientId, client) -> {
-            try {
-                LOGGER.debug("Sending heartbeat to {}", clientId);
-                client.emitter().send(SseEmitter.event()
-                        .name("heartbeat")
-                        .data("{}", MediaType.APPLICATION_JSON));
-            } catch (IOException e) {
-                LOGGER.info("Heartbeat failed for client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId);
-            }
+            LOGGER.debug("Sending heartbeat to {}", clientId);
+            sendIfCurrent(clientId, client,
+                    SseEmitter.event().name("heartbeat").data("{}", MediaType.APPLICATION_JSON),
+                    "Heartbeat failed for client {}, removing: {}");
         });
     }
 }

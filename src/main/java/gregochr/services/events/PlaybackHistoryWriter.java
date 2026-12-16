@@ -1,5 +1,8 @@
 package gregochr.services.events;
 
+import gregochr.services.Ticker;
+import gregochr.services.database.SqlErrors;
+import gregochr.services.events.model.PlaybackEvent;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.apache.logging.log4j.LogManager;
@@ -44,7 +47,7 @@ public class PlaybackHistoryWriter {
     private Thread worker;
 
     public PlaybackHistoryWriter(PlaybackEventRepository repository, Clock clock) {
-        this(repository, clock, QUEUE_CAPACITY, DRAIN_TIMEOUT, System::nanoTime);
+        this(repository, clock, QUEUE_CAPACITY, DRAIN_TIMEOUT, new Ticker());
     }
 
     /** Lets tests choose the queue size, the drain budget and the (monotonic) time source the drain budget uses. */

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.scheduling.TaskScheduler;
 
@@ -22,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +31,10 @@ import static org.mockito.Mockito.verify;
 
 @DisplayName("Playback Database Lifecycle Tests")
 public class PlaybackDatabaseLifecycleTest {
+
+    private final ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+    private final ArgumentCaptor<Instant> firstRun = ArgumentCaptor.forClass(Instant.class);
+    private final ArgumentCaptor<Duration> rate = ArgumentCaptor.forClass(Duration.class);
 
     private final List<Runnable> scheduledTasks = new ArrayList<>();
     private final List<ScheduledFuture<?>> futures = new ArrayList<>();
@@ -89,7 +93,7 @@ public class PlaybackDatabaseLifecycleTest {
     public void startSchedulesMigrationAtOnce() {
         lifecycle.start();
 
-        verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(TestClocks.INSTANT),
+        verify(scheduler).scheduleAtFixedRate(task.capture(), eq(TestClocks.INSTANT),
                 eq(Duration.ofSeconds(30)));
         assertEquals(0, migrations.get());
     }
@@ -207,7 +211,7 @@ public class PlaybackDatabaseLifecycleTest {
         playback.restartMigration.run();
 
         assertNotNull(settings.restartMigration);
-        verify(scheduler).scheduleAtFixedRate(any(Runnable.class), eq(TestClocks.INSTANT.plusSeconds(30)),
+        verify(scheduler).scheduleAtFixedRate(task.capture(), eq(TestClocks.INSTANT.plusSeconds(30)),
                 eq(Duration.ofSeconds(30)));
     }
 
@@ -219,10 +223,10 @@ public class PlaybackDatabaseLifecycleTest {
 
         settings.restartMigration.run();
 
-        verify(scheduler, times(2)).scheduleAtFixedRate(any(Runnable.class), any(Instant.class),
+        verify(scheduler, times(2)).scheduleAtFixedRate(task.capture(), firstRun.capture(),
                 eq(Duration.ofSeconds(30)));
-        verify(scheduler, never()).scheduleAtFixedRate(any(Runnable.class), eq(TestClocks.INSTANT.plusSeconds(1)),
-                any(Duration.class));
+        verify(scheduler, never()).scheduleAtFixedRate(task.capture(), eq(TestClocks.INSTANT.plusSeconds(1)),
+                rate.capture());
         runMigrationTask();
         assertEquals(List.of("migrate", "playback", "settings", "migrate", "playback", "settings"), calls);
     }

@@ -32,18 +32,24 @@ same PR.
 src/main/java/gregochr/
 ├── Main.java, RestClientConfig.java
 ├── clients/          LocationClient (postcodes.io), SunriseSunsetClient (sunrise-sunset.org), dto/
-├── commands/         PlexCommand, PlexEvent, PlexOutcome, PlexMediaType, PlexCommandFactory, *Config
+├── homecontrol/      HomeControlHue, the client of home-control's hue-service
+├── lights/           PlaybackLights (what the lights do per Plex event), LightingSettings, LightingStartupCheck
+├── commands/         PlexEvent, PlexOutcome, PlexMediaType, PlexCommandConfig*, the vocabulary of a command;
+│                     execution/ (PlexCommand, PlexCommandFactory: running one command against the lights)
 ├── controllers/      PlexController (POST /plex), ConfigController (/api/config/**), ConfigSectionsController (/api/config/sections),
 │                     SseController (GET /api/events), DebugController (POST /api/debug/{command}),
 │                     PlaybackController (GET /api/playback/history, /now), GlobalExceptionHandler,
 │                     hue/ (/api/hue/**, HueConfig, HueSceneCatalog + /api/hue/scenes), dirigera/ (/api/dirigera/status)
-└── services/         ScheduledTaskManager, config/ (ConfigService, ClientConfigService, PropertiesRepository,
-                      ConfigurationView*, SensitiveKeys, SecurityConfig, events), events/ (PlaybackService, the one
-                      execute → record → broadcast pipeline; PlaybackHistory, NowPlaying, PlexPayloadSanitizer),
-                      plex/dto/, sse/ (SseService, SseClient)
+└── services/         ScheduledTaskManager, config/ (ConfigService, PropertiesRepository, IntervalSettings,
+                      ConfigurationView* formatting, SensitiveKeys, SecurityConfig), config/view/ (the settings API:
+                      ConfigurationViewService, ClientConfigService, ConfigSectionsService), database/ (the settings
+                      mirror and its repositories, DatabaseReadyListener, SqlErrors), events/ (PlaybackService, the one
+                      execute → record → broadcast pipeline; PlaybackHistory, PlexPayloadSanitizer), events/model/
+                      (PlaybackEvent, NowPlaying), plex/dto/, sse/ (SseService, SseClient)
 ```
 
-Tests mirror this layout under `src/test/java`. The React app lives in `frontend/` (see below); its build output goes
+Tests mirror this layout under `src/test/java`. The direction between these packages is a build rule (see "Architecture
+rules" below): each layer uses only the ones under it. The React app lives in `frontend/` (see below); its build output goes
 to `target/classes/static`.
 
 ## The frontend (`frontend/`)
@@ -116,7 +122,16 @@ Gate on the exit code. In order:
    Postgres module, the embedded-postgres binaries, the JUnit engine and launcher, MockMvc's JSON libraries), each with its reason in the pom;
    approved by the owner on 2026-12-15, as in home-control's ADR-0026. Adding to it needs the owner's say-so: a
    library a class uses is declared, not listed. Test libraries are declared one by one, with no aggregate starter.
-5. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
+5. **Architecture rules** (ArchUnit, plain JUnit tests in `src/test/java/gregochr/architecture`, so they run with the
+   tests): a layered architecture over the packages (each layer uses only the ones under it, and a class in a package
+   no layer lists fails the build), no package cycles (one slice per package, root package included), no standard
+   streams, generic exceptions, `java.util.logging` or field injection, the wall-clock rules (no `now()` on a
+   `java.time` class, no `System.currentTimeMillis`/`nanoTime`, no length of time from two readings: the time comes from
+   the injected `Clock`), and test rules (no sleeping, parking, Mockito `any*` matcher or lenient mock). `RuleBitesTest`
+   shows each rule rejecting a violator in `src/test/java/archfixtures`. Adding a package means editing
+   `LayersArchitectureTest`: a new layer and who may use it. No freezing, no suppressions, no empty-rule allowance.
+   Home-control's ADR-0026 is the model.
+6. **SpotBugs + FindSecBugs**, threshold High, `effort` Max, `spotbugs-exclude.xml`. The engine version is
    `spotbugs.version` (4.10.5), separate from the plugin's: an engine older than the class-file version cannot read
    the classes.
 
@@ -149,6 +164,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | actionlint, hadolint, yamllint, Prettier check | Live (uplift PR 3) |
 | maven-enforcer, bundle coverage 95/90 | Live (uplift PR 4) |
 | `maven-dependency-plugin:analyze-only` (failOnWarning) | Live (uplift PR 5); the exact-artifact ignore list for runtime-only dependencies was approved by the owner on 2026-12-15 |
+| ArchUnit: layers, cycles, coding, wall-clock and test rules | Live (uplift batch 2, 1 of 5); fixing the first run moved classes between packages (see the changelog entry) |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 
 Each PR in the table updates its row when it merges.

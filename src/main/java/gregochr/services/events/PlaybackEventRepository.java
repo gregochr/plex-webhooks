@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import java.time.Instant;
 import java.util.List;
 

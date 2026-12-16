@@ -1,6 +1,6 @@
 package gregochr.support;
 
-import gregochr.services.events.DatabaseReadyListener;
+import gregochr.services.database.DatabaseReadyListener;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;

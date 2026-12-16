@@ -1,11 +1,11 @@
 package gregochr.controllers;
 
-import gregochr.commands.PlexCommand;
+import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexOutcome;
 import gregochr.lights.Playback;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.events.PlaybackService;
 import gregochr.services.plex.dto.PlexMetadataDto;
 import gregochr.services.plex.dto.PlexPayloadDto;

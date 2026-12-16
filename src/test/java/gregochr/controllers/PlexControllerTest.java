@@ -1,6 +1,6 @@
 package gregochr.controllers;
 
-import gregochr.commands.PlexCommand;
+import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.support.LogCapture;
 import gregochr.commands.PlexEvent;
@@ -10,7 +10,7 @@ import gregochr.commands.PlexOutcome;
 import gregochr.lights.Playback;
 import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.events.PlaybackHistory;
 import gregochr.services.events.PlaybackService;
 import gregochr.services.events.PlexPayloadSanitizer;

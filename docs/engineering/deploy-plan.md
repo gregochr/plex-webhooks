@@ -488,7 +488,7 @@ decision taken literally, and save order stops mattering.
   Compare values with `IS DISTINCT FROM`. Timestamps come from the injected `Clock`, never `now()`, so tests can
   pin them.
 
-**3. The mirror: `SettingsMirror`** (`gregochr.services.config`). One `dirty` flag, plus a `ScheduledTaskManager`
+**3. The mirror: `SettingsMirror`** (`gregochr.services.database`). One `dirty` flag, plus a `ScheduledTaskManager`
 task with no property key that checks it every 5 s (pool size 6 → 7). No queue.
 - **Triggers.** It listens for `PropertiesUpdatedEvent` and adds the event's keys to a pending set of "saved since
   the last reconcile". Then it sets `dirty`. The settings listener also sets `dirty` when the database becomes ready.

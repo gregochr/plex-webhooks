@@ -2,8 +2,8 @@ package gregochr.services.sse;
 
 import gregochr.services.ScheduledTaskManager;
 import gregochr.services.config.PropertiesUpdatedEvent;
-import gregochr.services.events.NowPlaying;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;

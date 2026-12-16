@@ -1,5 +1,6 @@
 package gregochr.services.config;
 
+import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.commands.PlexMediaType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
@@ -171,16 +171,6 @@ public class ConfigurationViewServiceTest {
     @Test
     public void testNonIntervalKeyUnconstrained() {
         assertTrue(service.isValidPropertyValue("hue.start-scene", "abc"));
-    }
-
-    @DisplayName("parseIntervalMs returns the value in range and null outside it")
-    @Test
-    public void testParseIntervalMs() {
-        assertEquals(1000L, ConfigurationViewService.parseIntervalMs("1000"));
-        assertEquals(86_400_000L, ConfigurationViewService.parseIntervalMs("86400000"));
-        assertNull(ConfigurationViewService.parseIntervalMs("999"));
-        assertNull(ConfigurationViewService.parseIntervalMs("86400001"));
-        assertNull(ConfigurationViewService.parseIntervalMs(null));
     }
 
     @DisplayName("isValidMediaType is case sensitive and does not trim")

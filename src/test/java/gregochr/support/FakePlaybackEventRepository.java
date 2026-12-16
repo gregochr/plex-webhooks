@@ -1,6 +1,6 @@
 package gregochr.support;
 
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.services.events.PlaybackEventRepository;
 
 import java.time.Instant;

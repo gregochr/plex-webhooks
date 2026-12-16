@@ -1,7 +1,7 @@
 package gregochr.controllers;
 
-import gregochr.services.config.ConfigSectionsService;
-import gregochr.services.config.ConfigSectionsView;
+import gregochr.services.config.view.ConfigSectionsService;
+import gregochr.services.config.view.ConfigSectionsView;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;

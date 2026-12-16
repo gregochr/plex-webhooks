@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.support.FakePlaybackEventRepository;
 import gregochr.support.LogCapture;
 import gregochr.support.MutableClock;

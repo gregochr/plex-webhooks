@@ -1,6 +1,8 @@
 package gregochr.services.events;
 
-import gregochr.commands.PlexCommand;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
+import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexOutcome;
 import gregochr.lights.PlaybackLights;

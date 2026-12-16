@@ -1,7 +1,7 @@
 package gregochr.controllers;
 
-import gregochr.commands.PlexCommand;
-import gregochr.commands.PlexCommandFactory;
+import gregochr.commands.execution.PlexCommand;
+import gregochr.commands.execution.PlexCommandFactory;
 import gregochr.services.events.PlaybackService;
 import gregochr.services.plex.dto.PlexPayloadDto;
 import org.apache.logging.log4j.LogManager;

@@ -1,5 +1,7 @@
 package gregochr.services.events;
 
+import gregochr.services.database.DatabaseReadyListener;
+import gregochr.services.database.SqlErrors;
 import gregochr.services.ScheduledTaskManager;
 import jakarta.annotation.PreDestroy;
 import org.apache.logging.log4j.LogManager;

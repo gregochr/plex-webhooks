@@ -2,8 +2,8 @@ package gregochr.services.sse;
 
 import gregochr.commands.PlexOutcome;
 import gregochr.services.config.PropertiesUpdatedEvent;
-import gregochr.services.events.NowPlaying;
-import gregochr.services.events.PlaybackEvent;
+import gregochr.services.events.model.NowPlaying;
+import gregochr.services.events.model.PlaybackEvent;
 import gregochr.support.LogCapture;
 import gregochr.support.TaskSchedulers;
 import org.junit.jupiter.api.BeforeEach;

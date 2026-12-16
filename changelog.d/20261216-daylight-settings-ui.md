@@ -1,0 +1,3 @@
+### Added — Edit the daylight gate on the dashboard
+
+The Config screen has a "Daylight" section: a switch, latitude, longitude, an offset in minutes and a time zone, saved with `PUT /api/config/daylight` (same sign-in as the other config writes). It checks the values with the same rules the gate reads them with, and shows what the gate is doing now (on, off, or off because of a named problem), today's sunrise and sunset, the window that counts as light, and whether it is light now. `GET /api/config` and the `config` event gain a `daylight` block. Editing `application.properties` by hand still works.

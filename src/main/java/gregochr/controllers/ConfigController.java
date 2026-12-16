@@ -1,5 +1,6 @@
 package gregochr.controllers;
 
+import gregochr.lights.DaylightRules;
 import gregochr.services.config.view.ClientConfig;
 import gregochr.services.config.view.ClientConfigService;
 import gregochr.services.config.ConfigService;
@@ -118,6 +119,43 @@ public class ConfigController {
         broadcastConfig();
 
         return ResponseEntity.ok(Map.of("key", key, "sceneId", sceneId));
+    }
+
+    /**
+     * The daylight gate's five settings, as the dashboard form sends them.
+     *
+     * @param enabled       whether the gate is on
+     * @param latitude      degrees north, as typed
+     * @param longitude     degrees east, as typed
+     * @param offsetMinutes minutes after sunrise and before sunset that already count as dark, as typed
+     * @param zone          the time zone id, as typed
+     */
+    public record DaylightRequest(Boolean enabled, String latitude, String longitude, String offsetMinutes,
+            String zone) {
+    }
+
+    /**
+     * Saves the daylight gate's settings: {@code PUT /api/config/daylight} with {@code enabled},
+     * {@code latitude}, {@code longitude}, {@code offsetMinutes} and {@code zone}. All five are written in one save,
+     * so the gate reloads them together. The rules are {@link DaylightRules}, the same ones the gate reads its
+     * settings with: switching it off needs nothing else, switching it on needs valid coordinates (and a valid
+     * offset and zone when given). Otherwise returns 400 with {@code {"field": "daylight.latitude", "message": ...}}
+     * naming the first bad setting (never its value) and writes nothing. On success returns the new configuration
+     * and broadcasts it.
+     */
+    @PutMapping("/daylight")
+    public ResponseEntity<Object> saveDaylight(@RequestBody DaylightRequest body) throws IOException {
+        Map<String, String> updates;
+        try {
+            updates = DaylightRules.checkedUpdates(body.enabled(), body.latitude(), body.longitude(),
+                    body.offsetMinutes(), body.zone());
+        } catch (DaylightRules.Invalid e) {
+            return ResponseEntity.badRequest().body(Map.of("field", e.key(), "message", e.getMessage()));
+        }
+
+        configurationViewService.saveProperties(updates);
+
+        return ResponseEntity.ok(broadcastConfig());
     }
 
     /**

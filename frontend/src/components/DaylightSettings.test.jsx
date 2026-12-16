@@ -1,0 +1,234 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/http';
+import { daylightOff, daylightOn } from '../test/fixtures';
+import DaylightSettings from './DaylightSettings';
+
+function setup(daylight = daylightOff, onSave = vi.fn().mockResolvedValue({})) {
+  const user = userEvent.setup();
+  const view = render(<DaylightSettings daylight={daylight} onSave={onSave} />);
+  return { user, onSave, ...view };
+}
+
+const save = () => screen.getByRole('button', { name: 'Save daylight' });
+const type = async (user, label, text) => {
+  const input = screen.getByLabelText(label);
+  await user.clear(input);
+  if (text) {
+    await user.type(input, text);
+  }
+};
+
+describe('DaylightSettings', () => {
+  it('shows the saved values, with the gate off and nothing to save', () => {
+    setup();
+    expect(
+      screen.getByRole('checkbox', { name: /Leave play and resume alone in daylight/ })
+    ).not.toBeChecked();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('');
+    expect(screen.getByLabelText('Time zone')).toHaveAttribute('placeholder', 'Europe/London');
+    expect(screen.getByText('Gate: Off')).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+    expect(screen.queryByText('Daylight now')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sunrise/)).not.toBeInTheDocument();
+  });
+
+  it("shows a saved gate: values, state, today's sun and the light window", () => {
+    setup(daylightOn);
+    expect(screen.getByRole('checkbox', { name: /Leave play and resume/ })).toBeChecked();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('10.5');
+    expect(screen.getByLabelText('Longitude')).toHaveValue('-20.5');
+    expect(screen.getByLabelText('Offset')).toHaveValue('30');
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Tokyo');
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sunrise 06:30, sunset 18:10. It counts as light from 07:00 until 17:40.')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+  });
+
+  it('says dark now when the gate does', () => {
+    setup({ ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } });
+    expect(screen.getByText('Dark now')).toBeInTheDocument();
+    expect(screen.queryByText('Daylight now')).not.toBeInTheDocument();
+  });
+
+  it('says the lights act as normal when the sun cannot be worked out', () => {
+    setup({ ...daylightOn, sun: null });
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+    expect(screen.getByText(/cannot be worked out here today/)).toBeInTheDocument();
+    expect(screen.queryByText(/Daylight now|Dark now/)).not.toBeInTheDocument();
+  });
+
+  it('says the gate is off because of the problem, and shows no sun', () => {
+    setup({
+      ...daylightOn,
+      latitude: '99',
+      state: 'off',
+      problem: 'daylight.latitude must be between -65.0 and 65.0',
+      sun: null,
+    });
+    expect(
+      screen.getByText('Gate: Off because daylight.latitude must be between -65.0 and 65.0')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Sunrise/)).not.toBeInTheDocument();
+  });
+
+  it('switching on with nothing typed says what is missing, inline, and keeps Save off', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+
+    expect(screen.getByText('Latitude is required.')).toBeInTheDocument();
+    expect(screen.getByText('Longitude is required.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Latitude')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Latitude')).toHaveAccessibleDescription(/Latitude is required/);
+    expect(screen.getByLabelText('Offset')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByLabelText('Offset')).not.toHaveAttribute('aria-describedby');
+    expect(save()).toBeDisabled();
+  });
+
+  it('enables Save once on with good coordinates, and sends the trimmed body', async () => {
+    const { user, onSave } = setup();
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+    await type(user, 'Latitude', ' 10.5 ');
+    await type(user, 'Longitude', '-20.5');
+    expect(save()).toBeEnabled();
+
+    await user.click(save());
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({
+      enabled: true,
+      latitude: '10.5',
+      longitude: '-20.5',
+      offsetMinutes: '',
+      zone: '',
+    });
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
+  });
+
+  it('saves switching off with the coordinates blank', async () => {
+    const { user, onSave } = setup(daylightOn);
+    await user.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+    expect(save()).toBeEnabled();
+
+    await user.click(save());
+
+    expect(onSave).toHaveBeenCalledWith({
+      enabled: false,
+      latitude: '10.5',
+      longitude: '-20.5',
+      offsetMinutes: '30',
+      zone: 'Asia/Tokyo',
+    });
+  });
+
+  it.each([
+    ['Latitude', '70', 'Latitude must be between -65 and 65.'],
+    ['Longitude', 'east', 'Longitude must be a number.'],
+    ['Offset', '200', 'Offset must be a whole number from 0 to 180.'],
+    ['Time zone', 'Europe London', 'Enter a time zone such as Europe/London.'],
+  ])('shows %s problems inline and keeps Save off', async (label, text, problem) => {
+    const { user } = setup(daylightOn);
+    await type(user, label, text);
+
+    expect(screen.getByText(problem)).toBeInTheDocument();
+    expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true');
+    expect(save()).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByText(problem)).not.toBeInTheDocument();
+  });
+
+  it('keeps Save off when nothing differs, even after typing the saved value back', async () => {
+    const { user } = setup(daylightOn);
+    await type(user, 'Latitude', '11');
+    expect(save()).toBeEnabled();
+
+    await type(user, 'Latitude', '10.5');
+
+    expect(save()).toBeDisabled();
+  });
+
+  it('Discard puts the saved values back and clears the message', async () => {
+    const { user } = setup(daylightOn);
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+    expect(await screen.findByText('Daylight settings saved.')).toBeInTheDocument();
+    await type(user, 'Longitude', '5');
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(screen.getByLabelText('Longitude')).toHaveValue('-20.5');
+    expect(screen.queryByText('Daylight settings saved.')).not.toBeInTheDocument();
+  });
+
+  it("shows the server's answer against the field it names, then clears it when that field is edited", async () => {
+    const refusal = new ApiError(400, {
+      field: 'daylight.zone',
+      message: 'daylight.zone is not a time zone',
+    });
+    const { user, onSave } = setup(daylightOn, vi.fn().mockRejectedValue(refusal));
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+
+    expect(await screen.findByText('daylight.zone is not a time zone')).toBeInTheDocument();
+    expect(screen.getByText('One setting was refused.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Latitude')).toHaveAttribute('aria-invalid', 'false');
+    expect(save()).toBeDisabled();
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    await type(user, 'Time zone', 'Asia/Seoul');
+
+    expect(screen.queryByText('daylight.zone is not a time zone')).not.toBeInTheDocument();
+    expect(screen.queryByText('One setting was refused.')).not.toBeInTheDocument();
+    expect(save()).toBeEnabled();
+  });
+
+  it("keeps another field's server error when a different field is edited", async () => {
+    const refusal = new ApiError(400, {
+      field: 'daylight.zone',
+      message: 'daylight.zone is not a time zone',
+    });
+    const { user } = setup(daylightOn, vi.fn().mockRejectedValue(refusal));
+    await type(user, 'Time zone', 'Mars/Olympus');
+    await user.click(save());
+    await screen.findByText('daylight.zone is not a time zone');
+
+    await type(user, 'Offset', '15');
+
+    expect(screen.getByText('daylight.zone is not a time zone')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'a 400 naming a setting the form has no field for',
+      new ApiError(400, { field: 'daylight.enabled', message: 'x' }),
+    ],
+    ['a 400 with no body', new ApiError(400)],
+    ['a server error', new ApiError(500, { field: 'daylight.zone', message: 'x' })],
+    ['a cancelled sign-in', new Error('cancelled')],
+  ])('says it was not saved after %s, and keeps what was typed', async (_, failure) => {
+    const { user } = setup(daylightOn, vi.fn().mockRejectedValue(failure));
+    await type(user, 'Latitude', '11');
+    await user.click(save());
+
+    expect(await screen.findByText('The daylight settings were not saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('11');
+    expect(save()).toBeEnabled();
+    expect(screen.queryByText('x')).not.toBeInTheDocument();
+  });
+
+  it('follows a saved block that arrives or changes, until something is typed', () => {
+    const onSave = vi.fn();
+    const { rerender } = render(<DaylightSettings daylight={undefined} onSave={onSave} />);
+    expect(screen.getByLabelText('Latitude')).toHaveValue('');
+
+    rerender(<DaylightSettings daylight={daylightOn} onSave={onSave} />);
+
+    expect(screen.getByLabelText('Latitude')).toHaveValue('10.5');
+    expect(screen.getByText('Gate: On')).toBeInTheDocument();
+  });
+});

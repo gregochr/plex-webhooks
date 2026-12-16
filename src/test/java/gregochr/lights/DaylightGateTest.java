@@ -12,8 +12,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -306,5 +308,99 @@ class DaylightGateTest {
 
             assertTrue(log.warnings().isEmpty());
         }
+    }
+
+    @DisplayName("The report gives today's sunrise and sunset, with the offset applied as elapsed time, in the zone")
+    @Test
+    void reportShowsTheSun() {
+        DaylightGate gate = gate(on("30", "Europe/London"), winterDay(), "2024-01-15T12:00:00Z");
+
+        DaylightGate.Today today = gate.report().today().orElseThrow();
+
+        assertEquals(ZonedDateTime.of(2024, 1, 15, 7, 0, 0, 0, LONDON), today.sunrise());
+        assertEquals(ZonedDateTime.of(2024, 1, 15, 17, 0, 0, 0, LONDON), today.sunset());
+        assertEquals(ZonedDateTime.of(2024, 1, 15, 7, 30, 0, 0, LONDON), today.lightFrom());
+        assertEquals(ZonedDateTime.of(2024, 1, 15, 16, 30, 0, 0, LONDON), today.lightUntil());
+        assertTrue(today.daylightNow());
+    }
+
+    @DisplayName("The report says daylight now exactly as isDaylight does, at and around the offset edges")
+    @ParameterizedTest(name = "{0} is daylight: {1}")
+    @CsvSource({
+        "2024-01-15T07:29:59Z, false",
+        "2024-01-15T07:30:00Z, true",
+        "2024-01-15T16:29:59Z, true",
+        "2024-01-15T16:30:00Z, false"})
+    void reportAgreesWithTheGate(String instant, boolean daylight) {
+        DaylightGate gate = gate(on("30", "Europe/London"), winterDay(), instant);
+
+        assertEquals(daylight, gate.report().today().orElseThrow().daylightNow());
+        assertEquals(daylight, gate.isDaylight());
+    }
+
+    @DisplayName("The report carries the settings it worked from, and no sun when the gate is off, without asking")
+    @Test
+    void reportOffHasNoSun() {
+        FixedSunTimes sun = winterDay();
+        DaylightGate gate = gate(new DaylightSettings("false", "10.5", "20.5", "", ""), sun,
+                "2024-01-15T12:00:00Z");
+
+        DaylightGate.Report report = gate.report();
+
+        assertEquals(Optional.empty(), report.today());
+        assertEquals("10.5", report.settings().values().get("daylight.latitude"));
+        assertTrue(sun.asked().isEmpty());
+    }
+
+    @DisplayName("The report has no sun for an invalid gate, and carries the problem, without asking")
+    @Test
+    void reportInvalidHasNoSun() {
+        FixedSunTimes sun = winterDay();
+        DaylightGate gate = gate(new DaylightSettings("true", "99", "20.5", "", ""), sun, "2024-01-15T12:00:00Z");
+
+        DaylightGate.Report report = gate.report();
+
+        assertEquals(Optional.empty(), report.today());
+        assertEquals(Optional.of("daylight.latitude must be between -65.0 and 65.0"), report.settings().problem());
+        assertTrue(sun.asked().isEmpty());
+    }
+
+    @DisplayName("The report fails open like the gate: no sun, one warning a day shared with isDaylight")
+    @Test
+    void reportFailsOpen() {
+        DaylightGate gate = gate(on("0", "Europe/London"), FixedSunTimes.failing(new IllegalStateException("x")),
+                "2024-06-15T11:00:00Z");
+
+        try (LogCapture log = new LogCapture(DaylightGate.class)) {
+            assertEquals(Optional.empty(), gate.report().today());
+            assertFalse(gate.isDaylight());
+            assertEquals(Optional.empty(), gate.report().today());
+
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().get(0).contains("IllegalStateException"), log.warnings().get(0));
+        }
+    }
+
+    @DisplayName("The report has no sun when the sun does not rise before it sets, and it asks the configured place")
+    @Test
+    void reportPolarHasNoSun() {
+        FixedSunTimes sun = new FixedSunTimes(LocalDateTime.of(2024, 6, 15, 0, 0), LocalDateTime.of(2024, 6, 15, 0, 0));
+        DaylightGate gate = gate(on("0", "Europe/London"), sun, "2024-06-15T11:00:00Z");
+
+        assertEquals(Optional.empty(), gate.report().today());
+        assertEquals(2, sun.asked().size());
+    }
+
+    @DisplayName("The report follows a reload of the settings")
+    @Test
+    void reportFollowsReload() {
+        DaylightSettings settings = new DaylightSettings("", "", "", "", "");
+        DaylightGate gate = gate(settings, winterDay(), "2024-01-15T12:00:00Z");
+        assertEquals(Optional.empty(), gate.report().today());
+
+        settings.onPropertiesUpdated(new PropertiesUpdatedEvent(this, Map.of("daylight.enabled", "true",
+                "daylight.latitude", "10.5", "daylight.longitude", "20.5")));
+
+        assertTrue(gate.report().today().orElseThrow().daylightNow());
     }
 }

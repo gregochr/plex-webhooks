@@ -10,6 +10,7 @@ import {
   parseSeconds,
 } from '../lib/intervals';
 import { eventKey } from '../lib/rules';
+import DaylightSettings from './DaylightSettings';
 import ScreenFrame from './ScreenFrame';
 
 const EVENTS = ['play', 'resume', 'pause', 'stop', 'scrobble'];
@@ -176,8 +177,11 @@ function Credentials({ items }) {
 
 Credentials.propTypes = { items: PropTypes.array.isRequired };
 
-/** Config: the per-event matrix, the intervals (whole seconds) and the credentials (Set / Not set). */
-export default function Config({ config, sections, onToggle, onIntervalsSaved }) {
+/**
+ * Config: the per-event matrix, the intervals (whole seconds), the daylight gate and the credentials
+ * (Set / Not set).
+ */
+export default function Config({ config, sections, onToggle, onIntervalsSaved, onSaveDaylight }) {
   const items = (sections?.sections ?? []).flatMap((section) => section.items ?? []);
   const intervals = items.filter((item) => item.writable && !item.secret);
   const credentials = items.filter((item) => item.secret);
@@ -202,6 +206,12 @@ export default function Config({ config, sections, onToggle, onIntervalsSaved })
           ) : (
             <p className="rail-empty">Loading the settings…</p>
           )}
+          <h3 className="section-title">Daylight</h3>
+          {config ? (
+            <DaylightSettings daylight={config.daylight} onSave={onSaveDaylight} />
+          ) : (
+            <p className="rail-empty">Loading the daylight settings…</p>
+          )}
           <h3 className="section-title">Credentials</h3>
           {sections && <Credentials items={credentials} />}
         </div>
@@ -215,4 +225,5 @@ Config.propTypes = {
   sections: PropTypes.object,
   onToggle: PropTypes.func.isRequired,
   onIntervalsSaved: PropTypes.func.isRequired,
+  onSaveDaylight: PropTypes.func.isRequired,
 };

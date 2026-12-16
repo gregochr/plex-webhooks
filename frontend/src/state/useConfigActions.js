@@ -81,6 +81,19 @@ export function useConfigActions({ config, scenes, dispatch }) {
     [commit, config]
   );
 
+  /**
+   * Saves the daylight gate's settings. Not optimistic: the server checks them, and its answer (the new config,
+   * with the gate's state and today's sun) replaces the config. Rejects when it refuses or the sign-in is cancelled.
+   */
+  const saveDaylight = useCallback(
+    async (body) => {
+      const saved = await apiWrite('/api/config/daylight', { body });
+      dispatch({ type: 'config', data: saved });
+      return saved;
+    },
+    [dispatch]
+  );
+
   /** Flips a phrase of a media type's rule; the write carries the type's full map. */
   const toggleRule = useCallback(
     (type, group) => {
@@ -92,5 +105,5 @@ export function useConfigActions({ config, scenes, dispatch }) {
     [config, writeMap]
   );
 
-  return { cycleScene, setScene, toggleRule, toggleCell, setHueEnabled, failed };
+  return { cycleScene, setScene, toggleRule, toggleCell, setHueEnabled, saveDaylight, failed };
 }

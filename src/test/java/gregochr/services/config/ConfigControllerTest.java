@@ -8,11 +8,15 @@ import gregochr.services.sse.SseService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.http.ResponseEntity;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Config Controller Tests")
@@ -38,7 +43,8 @@ public class ConfigControllerTest {
 
     private static final ClientConfig SNAPSHOT = new ClientConfig(true,
             new ClientConfig.Scenes("start-id", "stop-id"),
-            Map.of("movie", Map.of("plex.movie-play-enabled", true)));
+            Map.of("movie", Map.of("plex.movie-play-enabled", true)),
+            new ClientConfig.Daylight(false, "", "", "", "", "off", null, null));
 
     @BeforeEach
     public void setUp() {
@@ -375,5 +381,107 @@ public class ConfigControllerTest {
 
         verify(configurationViewService).isValidSceneKey("hue.nope");
         verify(configurationViewService, never()).isValidSceneId("abc");
+    }
+
+    @DisplayName("PUT daylight saves all five settings in ONE save, then broadcasts, and returns the new config")
+    @Test
+    public void testSaveDaylightSavesTogetherThenBroadcasts() throws Exception {
+        ResponseEntity<Object> response = controller.saveDaylight(
+                new ConfigController.DaylightRequest(true, "10.5", "-20.5", "30", "Asia/Tokyo"));
+
+        assertEquals(200, response.getStatusCode().value());
+        assertSame(SNAPSHOT, response.getBody());
+        InOrder order = inOrder(configurationViewService, sseService);
+        order.verify(configurationViewService).saveProperties(Map.of("daylight.enabled", "true",
+                "daylight.latitude", "10.5", "daylight.longitude", "-20.5", "daylight.offset-minutes", "30",
+                "daylight.zone", "Asia/Tokyo"));
+        order.verify(sseService).broadcastConfig(SNAPSHOT);
+        verifyNoMoreInteractions(configurationViewService);
+    }
+
+    @DisplayName("PUT daylight saves the values trimmed")
+    @Test
+    public void testSaveDaylightTrims() throws Exception {
+        controller.saveDaylight(new ConfigController.DaylightRequest(true, " 10.5 ", " -20.5", "30 ", " UTC "));
+
+        verify(configurationViewService).saveProperties(Map.of("daylight.enabled", "true",
+                "daylight.latitude", "10.5", "daylight.longitude", "-20.5", "daylight.offset-minutes", "30",
+                "daylight.zone", "UTC"));
+    }
+
+    @DisplayName("PUT daylight switching it off needs no coordinates, and saves what was typed")
+    @Test
+    public void testSaveDaylightOffNeedsNothing() throws Exception {
+        ResponseEntity<Object> response =
+                controller.saveDaylight(new ConfigController.DaylightRequest(false, null, "", null, null));
+
+        assertEquals(200, response.getStatusCode().value());
+        verify(configurationViewService).saveProperties(Map.of("daylight.enabled", "false",
+                "daylight.latitude", "", "daylight.longitude", "", "daylight.offset-minutes", "",
+                "daylight.zone", ""));
+    }
+
+    @DisplayName("PUT daylight switching it on with a bad or missing value is a 400 naming the field, saving "
+            + "and broadcasting nothing")
+    @ParameterizedTest(name = "{5}")
+    @CsvSource(value = {
+        "true, , 20.5, 0, UTC, daylight.latitude, is required",
+        "true, 10.5, , 0, UTC, daylight.longitude, is required",
+        "true, north, 20.5, 0, UTC, daylight.latitude, is not a number",
+        "true, 65.5, 20.5, 0, UTC, daylight.latitude, must be between",
+        "true, 10.5, -180.5, 0, UTC, daylight.longitude, must be between",
+        "true, 10.5, 20.5, 181, UTC, daylight.offset-minutes, must be a whole number",
+        "true, 10.5, 20.5, 1.5, UTC, daylight.offset-minutes, must be a whole number",
+        "true, 10.5, 20.5, 0, Nowhere/Land, daylight.zone, is not a time zone"})
+    public void testSaveDaylightInvalidIsRefused(Boolean enabled, String latitude, String longitude, String offset,
+            String zone, String field, String problem) throws Exception {
+        ResponseEntity<Object> response = controller.saveDaylight(
+                new ConfigController.DaylightRequest(enabled, latitude, longitude, offset, zone));
+
+        assertEquals(400, response.getStatusCode().value());
+        Map<?, ?> body = (Map<?, ?>) response.getBody();
+        assertEquals(field, body.get("field"));
+        assertEquals(true, body.get("message").toString().startsWith(field + " " + problem), body.toString());
+        assertEquals(2, body.size());
+        verifyNoInteractions(configurationViewService, sseService);
+    }
+
+    @DisplayName("PUT daylight with no switch is refused, naming the switch")
+    @Test
+    public void testSaveDaylightMissingSwitch() throws Exception {
+        ResponseEntity<Object> response =
+                controller.saveDaylight(new ConfigController.DaylightRequest(null, "10.5", "20.5", "0", "UTC"));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("daylight.enabled", ((Map<?, ?>) response.getBody()).get("field"));
+        verifyNoInteractions(configurationViewService, sseService);
+    }
+
+    @DisplayName("PUT daylight never echoes a bad value back in the 400")
+    @Test
+    public void testSaveDaylightErrorDoesNotEchoTheValue() throws Exception {
+        ResponseEntity<Object> response = controller.saveDaylight(
+                new ConfigController.DaylightRequest(true, "BAD-VALUE-CANARY", "20.5", "0", "UTC"));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(false, response.getBody().toString().contains("BAD-VALUE-CANARY"), response.getBody().toString());
+    }
+
+    @DisplayName("PUT daylight refuses a value with a line break, even while switched off, and writes nothing")
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"45\nhue.application-key=x", "45\rapp.admin.password=x", "a\u0000b", "a\tb"})
+    public void testSaveDaylightRefusesLineBreaks(String value) throws Exception {
+        for (ConfigController.DaylightRequest request : List.of(
+                new ConfigController.DaylightRequest(false, value, "", "", ""),
+                new ConfigController.DaylightRequest(false, "", value, "", ""),
+                new ConfigController.DaylightRequest(false, "", "", value, ""),
+                new ConfigController.DaylightRequest(false, "", "", "", value))) {
+            ResponseEntity<Object> response = controller.saveDaylight(request);
+
+            assertEquals(400, response.getStatusCode().value());
+            assertEquals(true, ((Map<?, ?>) response.getBody()).get("message").toString()
+                    .endsWith("must be a single line"));
+        }
+        verifyNoInteractions(configurationViewService, sseService);
     }
 }

@@ -102,6 +102,14 @@ Focus on:
   settings mirror, like the postcode before them (LAN-only, private deploy), so `SensitiveKeys` deliberately does not
   list them. solar-utils comes from JitPack only (the repository id is `jitpack`, scoped to `com.github.gregochr`
   by the resolver's groupId filter in `.mvn/`), pinned to a commit.
+- **The daylight settings are edited through their own endpoint, `PUT /api/config/daylight`, never through
+  `PUT /api/config/properties`.** One class, `DaylightRules`, says what is valid and is used by both the gate's reader
+  and the save, so they cannot disagree; the generic endpoint's whitelist stays the interval keys so it cannot skip
+  those checks. Off is always saveable, on needs valid values (otherwise `400` naming the field, never the value),
+  and all five keys go in one `saveProperties` so the live reload sees them together. It has the same protection as
+  the other config writes (HTTP Basic, no CSRF token, stateless). The dashboard's sun times come from
+  `DaylightGate.report()`, the same code and fail-open as the gate, not a second calculation. The keys stay out of
+  `SensitiveKeys` (coordinates are accepted on the LAN dashboard and in the settings mirror).
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
 - **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans

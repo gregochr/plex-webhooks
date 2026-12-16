@@ -1,11 +1,20 @@
 import { confirmLogin, getAuthorization, requestLogin } from './auth';
 
-/** A non-2xx response. */
+/** A non-2xx response: its status, and its JSON body when it had one (else null). */
 export class ApiError extends Error {
-  constructor(status) {
+  constructor(status, body = null) {
     super(`Request failed with status ${status}`);
     this.name = 'ApiError';
     this.status = status;
+    this.body = body;
+  }
+}
+
+async function errorBody(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
   }
 }
 
@@ -57,7 +66,7 @@ export async function apiWrite(path, { method = 'PUT', body } = {}) {
     failed = true;
   }
   if (!response.ok) {
-    throw new ApiError(response.status);
+    throw new ApiError(response.status, await errorBody(response));
   }
   confirmLogin();
   return parseBody(response);

@@ -33,10 +33,41 @@ export function typeMap(type, value, overrides = {}) {
   return { ...base, ...overrides };
 }
 
-/** movie on; episode partly on (scrobble off, as by default); clip, track and photo off. */
+/** The gate as a fresh install has it: off, with nothing saved. */
+export const daylightOff = {
+  enabled: false,
+  latitude: '',
+  longitude: '',
+  offsetMinutes: '',
+  zone: '',
+  state: 'off',
+  problem: null,
+  sun: null,
+};
+
+/** The gate on, with placeholder coordinates, a 30 minute offset and a sun that is up. */
+export const daylightOn = {
+  enabled: true,
+  latitude: '10.5',
+  longitude: '-20.5',
+  offsetMinutes: '30',
+  zone: 'Asia/Tokyo',
+  state: 'on',
+  problem: null,
+  sun: {
+    sunrise: '06:30',
+    sunset: '18:10',
+    lightFrom: '07:00',
+    lightUntil: '17:40',
+    daylightNow: true,
+  },
+};
+
+/** movie on; episode partly on (scrobble off, as by default); clip, track and photo off; the daylight gate off. */
 export const config = {
   hueIntegrationEnabled: true,
   scenes: { start: MOVIE_NIGHT.id, stop: RELAX.id },
+  daylight: daylightOff,
   plexCommands: {
     movie: typeMap('movie', true),
     episode: typeMap('episode', true, { 'plex.episode-scrobble-enabled': false }),

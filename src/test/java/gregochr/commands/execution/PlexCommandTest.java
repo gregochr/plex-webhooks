@@ -1,5 +1,6 @@
 package gregochr.commands.execution;
 
+import gregochr.lights.DaylightGate;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
@@ -25,12 +26,14 @@ public class PlexCommandTest {
     private PlaybackLights playbackLights;
     private ConfigService configService;
     private PlexCommandConfig plexCommandConfig;
+    private DaylightGate daylightGate;
 
     @BeforeEach
     public void setUp() {
         playbackLights = mock(PlaybackLights.class);
         configService = mock(ConfigService.class);
         plexCommandConfig = mock(PlexCommandConfig.class);
+        daylightGate = mock(DaylightGate.class);
     }
 
     @DisplayName("Test Plex Play Movie Command")
@@ -43,7 +46,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertTrue(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
@@ -55,7 +58,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("Test Plex Resume Movie Command")
@@ -69,7 +72,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.RESUME, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertTrue(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).handle(PlexEvent.RESUME, Playback.unknown());
     }
 
@@ -82,7 +85,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.RESUME, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("Test Plex Stop Movie Command")
@@ -95,7 +98,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertTrue(plexStopCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(Playback.unknown(), null);
     }
 
@@ -109,7 +112,7 @@ public class PlexCommandTest {
         PlexOutcome ruleOff = PlexOutcome.of(PlexOutcome.Kind.IGNORED_RULE_OFF);
         when(playbackLights.stop(Playback.unknown(), ruleOff)).thenReturn(ruleOff);
 
-        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(Playback.unknown(), ruleOff);
     }
 
@@ -123,7 +126,7 @@ public class PlexCommandTest {
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(false);
         when(playbackLights.stop(film, ruleOff)).thenReturn(ruleOff);
 
-        assertEquals(ruleOff, stop.run(playbackLights, configService, plexCommandConfig));
+        assertEquals(ruleOff, stop.run(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(film, ruleOff);
         verifyNoMoreInteractions(playbackLights);
     }
@@ -138,7 +141,7 @@ public class PlexCommandTest {
         when(plexCommandConfig.isCommandEnabled(PlexEvent.STOP, PlexMediaType.MOVIE)).thenReturn(true);
         when(playbackLights.stop(film, skipped)).thenReturn(skipped);
 
-        assertEquals(skipped, stop.run(playbackLights, configService, plexCommandConfig));
+        assertEquals(skipped, stop.run(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(film, skipped);
     }
 
@@ -150,7 +153,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(playbackLights.stop(Playback.unknown(), unknown)).thenReturn(unknown);
 
-        assertEquals(unknown, stop.run(playbackLights, configService, plexCommandConfig));
+        assertEquals(unknown, stop.run(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(Playback.unknown(), unknown);
     }
 
@@ -167,8 +170,10 @@ public class PlexCommandTest {
         when(playbackLights.recallOnly(PlexEvent.PLAY)).thenReturn(PlexOutcome.applied("start-scene"));
         when(playbackLights.recallOnly(PlexEvent.STOP)).thenReturn(PlexOutcome.applied("stop-scene"));
 
-        assertEquals(PlexOutcome.applied("start-scene"), play.run(playbackLights, configService, plexCommandConfig));
-        assertEquals(PlexOutcome.applied("stop-scene"), stop.run(playbackLights, configService, plexCommandConfig));
+        assertEquals(PlexOutcome.applied("start-scene"),
+                play.run(playbackLights, configService, plexCommandConfig, daylightGate));
+        assertEquals(PlexOutcome.applied("stop-scene"),
+                stop.run(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).recallOnly(PlexEvent.PLAY);
         verify(playbackLights).recallOnly(PlexEvent.STOP);
         verifyNoMoreInteractions(playbackLights);
@@ -184,7 +189,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PAUSE, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertTrue(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).handle(PlexEvent.PAUSE, Playback.unknown());
     }
 
@@ -197,7 +202,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PAUSE, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("Test Plex Scrobble Movie Command")
@@ -211,7 +216,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.SCROBBLE, PlexMediaType.MOVIE)).thenReturn(true);
 
-        assertTrue(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertTrue(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).handle(PlexEvent.SCROBBLE, Playback.unknown());
     }
 
@@ -224,7 +229,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.SCROBBLE, PlexMediaType.EPISODE)).thenReturn(false);
 
-        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("Test Plex Play Movie Command returns false when command disabled by config")
@@ -235,7 +240,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.MOVIE)).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -246,7 +251,7 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexPlayCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -259,7 +264,7 @@ public class PlexCommandTest {
         PlexOutcome disabled = PlexOutcome.of(PlexOutcome.Kind.IGNORED_HUE_DISABLED);
         when(playbackLights.stop(Playback.unknown(), disabled)).thenReturn(disabled);
 
-        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexStopCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).stop(Playback.unknown(), disabled);
         verifyNoMoreInteractions(playbackLights);
     }
@@ -271,7 +276,7 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexPauseCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -283,7 +288,7 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexResumeCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -334,7 +339,7 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand("media.rate", PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
-        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
@@ -344,7 +349,7 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, null);
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
-        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
@@ -354,7 +359,7 @@ public class PlexCommandTest {
         PlexCommand command = new PlexCommand(PlexEvent.PLAY, "Heat", 1, PlexMediaType.MOVIE);
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        command.execute(playbackLights, configService, plexCommandConfig);
+        command.execute(playbackLights, configService, plexCommandConfig, daylightGate);
 
         verifyNoMoreInteractions(plexCommandConfig);
     }
@@ -368,7 +373,7 @@ public class PlexCommandTest {
         when(playbackLights.handle(PlexEvent.PLAY, Playback.unknown()))
                 .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
-        assertFalse(command.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(command.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verify(playbackLights).handle(PlexEvent.PLAY, Playback.unknown());
     }
 
@@ -380,7 +385,7 @@ public class PlexCommandTest {
 
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
-        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig));
+        assertFalse(plexScrobbleCommand.execute(playbackLights, configService, plexCommandConfig, daylightGate));
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -394,7 +399,7 @@ public class PlexCommandTest {
                 .thenReturn(PlexOutcome.applied("start-scene"));
 
         assertEquals(PlexOutcome.applied("start-scene"),
-                command.run(playbackLights, configService, plexCommandConfig));
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("run reports FAILED, with no scene id, when the bridge does not activate the scene")
@@ -407,7 +412,7 @@ public class PlexCommandTest {
                 .thenReturn(PlexOutcome.of(PlexOutcome.Kind.FAILED));
 
         assertEquals(PlexOutcome.of(PlexOutcome.Kind.FAILED),
-                command.run(playbackLights, configService, plexCommandConfig));
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate));
     }
 
     @DisplayName("run reports IGNORED_RULE_OFF when the rule for the event and type is off")
@@ -418,7 +423,7 @@ public class PlexCommandTest {
         when(plexCommandConfig.isCommandEnabled(PlexEvent.PLAY, PlexMediaType.EPISODE)).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_RULE_OFF,
-                command.run(playbackLights, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate).kind());
         verifyNoMoreInteractions(playbackLights);
     }
 
@@ -429,7 +434,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_HUE_DISABLED,
-                command.run(playbackLights, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate).kind());
     }
 
     @DisplayName("run reports IGNORED_UNKNOWN_TYPE, not rule off, for a recognised event with no media type")
@@ -439,7 +444,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNKNOWN_TYPE,
-                command.run(playbackLights, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate).kind());
         verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 
@@ -450,7 +455,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(true);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNSUPPORTED,
-                command.run(playbackLights, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate).kind());
     }
 
     @DisplayName("An unrecognised event is reported unsupported even when Hue integration is off")
@@ -460,7 +465,7 @@ public class PlexCommandTest {
         when(configService.isHueIntegrationEnabled()).thenReturn(false);
 
         assertEquals(PlexOutcome.Kind.IGNORED_UNSUPPORTED,
-                command.run(playbackLights, configService, plexCommandConfig).kind());
+                command.run(playbackLights, configService, plexCommandConfig, daylightGate).kind());
         verifyNoMoreInteractions(playbackLights, plexCommandConfig);
     }
 

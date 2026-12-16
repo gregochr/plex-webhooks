@@ -1,5 +1,6 @@
 package gregochr.services.events;
 
+import gregochr.support.DaylightGates;
 import gregochr.services.events.model.PlaybackEvent;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
@@ -43,7 +44,8 @@ public class PlaybackServiceQueueTest extends PlaybackServiceTestBase {
     private PlaybackService queuedService(List<Runnable> waiting, int capacity, SseService sse) {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(true, true, true, true, true));
-        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs), sse,
+        return new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
+                DaylightGates.off(), sse,
                 new PlexPayloadSanitizer(), history, FIXED, Optional.empty(), new EventQueue(waiting::add, capacity));
     }
 
@@ -144,7 +146,8 @@ public class PlaybackServiceQueueTest extends PlaybackServiceTestBase {
     public void shutdownReleasesQueuedWaiters() throws InterruptedException {
         EventQueue real = new EventQueue();
         PlaybackService queued = new PlaybackService(playbackLights, configService,
-                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)),
+                DaylightGates.off(), sseService, new PlexPayloadSanitizer(),
                 history, FIXED, Optional.empty(), real);
         CountDownLatch running = new CountDownLatch(1);
         CountDownLatch never = new CountDownLatch(1);
@@ -173,7 +176,8 @@ public class PlaybackServiceQueueTest extends PlaybackServiceTestBase {
         EventQueue real = new EventQueue();
         real.destroy();
         PlaybackService queued = new PlaybackService(playbackLights, configService,
-                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)), sseService, new PlexPayloadSanitizer(),
+                new PlexCommandConfig(new EnumMap<>(PlexMediaType.class)),
+                DaylightGates.off(), sseService, new PlexPayloadSanitizer(),
                 history, FIXED, Optional.empty(), real);
 
         PlaybackEvent event = queued.submit(episodeCommand(PlexEvent.PAUSE), episodePayload("media.pause"), RAW,

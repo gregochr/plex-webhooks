@@ -6,6 +6,7 @@ const IGNORED = {
   IGNORED_UNSUPPORTED: 'Ignored · not supported',
   IGNORED_UNKNOWN_TYPE: 'Ignored · unknown media type',
   IGNORED_SKIP_FLAG: 'Ignored · lights skipped',
+  IGNORED_DAYLIGHT: 'Ignored · daylight',
   IGNORED_NO_CHANGE: 'Ignored · nothing to change',
 };
 

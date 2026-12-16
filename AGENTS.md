@@ -5,7 +5,7 @@ DIRIGERA) lighting changes. `CLAUDE.md` is the project guide; `docs/engineering/
 rules.
 
 - Build gate: `./mvnw clean verify` runs the tests, JaCoCo, Checkstyle and SpotBugs + FindSecBugs (High). Gate on
-  Maven's exit code. Tests tagged `real-api` call live third-party services and are excluded from the gate.
+  Maven's exit code. No test makes a live network call.
 - Conventional commits (`feat:`, `fix:`, `test:`, `chore:`, `docs:`, `refactor:`), one `changelog.d/` entry per
   meaningful change. A PR merges only on the rules in `CLAUDE.md` (CI green, Codex 👍 on the exact head, no open
   threads, zero open SonarCloud issues once it is wired in). Never commit `src/main/resources/application.properties`; only `application.properties.example`.
@@ -60,7 +60,7 @@ Focus on:
   is a defect. `ConfigurationViewService.saveProperties` stays `synchronized`, and a CR or LF in a key or value
   is refused.
 - **Tests that cannot fail.** `any()` where the value is knowable, `lenient()`, `Thread.sleep`, a fixed `Clock` on
-  a date that could be today, a live network call outside a `real-api` test.
+  a date that could be today, a live network call in a test.
 - **Tests must be deterministic.** A wait that can pass by luck of the schedule, a timing assumption, shared static
   state or an order dependency is a should-fix, not a nit. A new test must fail without the behaviour it claims.
 - **Thresholds and suppressions.** A diff that lowers a JaCoCo, PIT, coverage or lint threshold, or adds a
@@ -89,9 +89,19 @@ Focus on:
 - **hue-service is the only path to the bridge.** CineLight keeps no bridge address, id or key; the Hue TLS decisions
   are home-control's.
 - **`volatile` fields instead of `synchronized`** for hot-reloaded config (`ConfigService`, `LightingSettings`,
-  `LocationClient`). Writes are whole-value replacements from one event thread; readers need visibility, not
+  `DaylightSettings`). Writes are whole-value replacements from one event thread; readers need visibility, not
   atomic compound updates.
-- **`real-api` tests excluded from the build**, run weekly instead. A provider's data changing must not break PRs.
+- **The daylight gate (`gregochr.lights.DaylightGate`) is per event, off by default, and fails open.** It gates only
+  `media.play` and `media.resume`, the two events that dim, and never a Debug recall. A pause, the credits and a stop
+  are never gated, so a room dimmed in the dark is always brought back, even if the credits land after sunrise. The
+  consequence is known and is a tweak point, not a bug: a film started in daylight is not dimmed, pausing it recalls
+  the stop scene as it always has, and a resume after dark dims it (no snapshot was taken, so the credits recall the
+  stop scene). Invalid or missing `daylight.*` values turn the gate off with one warning per distinct value and never
+  fail startup. If the sun's times cannot be told (polar day or night, or a failure), the gate fails open: the lights
+  act, with one warning a day. The coordinates are not credentials: they show on the dashboard and are copied to the
+  settings mirror, like the postcode before them (LAN-only, private deploy), so `SensitiveKeys` deliberately does not
+  list them. solar-utils comes from JitPack only (the repository id is `jitpack`, scoped to `com.github.gregochr`
+  by the resolver's groupId filter in `.mvn/`), pinned to a commit.
 - **Public read endpoints** (dashboard, SSE, Hue/DIRIGERA status, config views): the app runs on a home LAN and
   the dashboard is meant to be viewable without signing in. Writes are what is protected.
 - **Jackson 3 (`tools.jackson`) in the app's own code; Jackson 2 only as annotations.** Checkstyle bans

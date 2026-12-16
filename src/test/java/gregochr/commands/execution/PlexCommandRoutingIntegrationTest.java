@@ -1,5 +1,6 @@
 package gregochr.commands.execution;
 
+import gregochr.support.DaylightGates;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexCommandConfigFactory;
 import gregochr.commands.PlexEvent;
@@ -71,7 +72,8 @@ public class PlexCommandRoutingIntegrationTest {
         when(homeControlHue.snapshot("rooms/lounge")).thenReturn(HueResult.success(200));
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType),
+                DaylightGates.off());
 
         assertTrue(executed);
         verify(homeControlHue).recallScene(scene, TRANSITION_MS);
@@ -83,7 +85,8 @@ public class PlexCommandRoutingIntegrationTest {
     public void disabledEventDoesNothing(PlexEvent event, PlexMediaType mediaType, String scene) {
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(playbackLights, configService, configEnabling(null, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(null, mediaType),
+                DaylightGates.off());
 
         assertFalse(executed);
         verifyNoInteractions(homeControlHue);
@@ -96,7 +99,8 @@ public class PlexCommandRoutingIntegrationTest {
         configService.setHueIntegrationEnabled(false);
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType),
+                DaylightGates.off());
 
         assertFalse(executed);
         verifyNoInteractions(homeControlHue);
@@ -111,7 +115,8 @@ public class PlexCommandRoutingIntegrationTest {
         when(homeControlHue.snapshot("rooms/lounge")).thenReturn(HueResult.success(200));
         PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, mediaType);
 
-        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType));
+        boolean executed = command.execute(playbackLights, configService, configEnabling(event, mediaType),
+                DaylightGates.off());
 
         assertFalse(executed);
         verify(homeControlHue).recallScene(scene, TRANSITION_MS);
@@ -126,7 +131,8 @@ public class PlexCommandRoutingIntegrationTest {
         for (PlexMediaType other : PlexMediaType.values()) {
             if (other != mediaType) {
                 PlexCommand command = new PlexCommand(event, "Good Will Hunting", 123, other);
-                assertFalse(command.execute(playbackLights, configService, config), other.getType());
+                assertFalse(command.execute(playbackLights, configService, config, DaylightGates.off()),
+                        other.getType());
             }
         }
         verifyNoInteractions(homeControlHue);

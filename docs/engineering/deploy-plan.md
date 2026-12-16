@@ -525,7 +525,7 @@ task with no property key that checks it every 5 s (pool size 6 → 7). No queue
   `app.admin.password`, `dirigera.access-token`, `foo.api-key`, `x.client-secret` and `spring.datasource.url`
   (with a password in it). Prove that no row in either table holds any of these keys **or values**. The repo is
   public, so fixtures use fake values only.
-- `postcode` and the hub addresses do go into the database, and so into dumps and backups. They are not credentials,
+- The `daylight.*` coordinates and the hub addresses do go into the database, and so into dumps and backups. They are not credentials,
   and the owner has already accepted that the location is not secret (see Risks accepted).
 
 **5. The parse: `PropertiesRepository.readFileEntries()`.** It reads the file's **text**, never the `Environment`,
@@ -608,7 +608,7 @@ settings, without credentials.
   brings it back.
 - **The LAN-only webhook has no TLS.** As today.
 - **A self-hosted runner per repo** is a second process on the host to keep updated.
-- **Location data in the database (D3).** `postcode` and the hub addresses are copied into `cinelight`, and so
+- **Location data in the database (D3).** The `daylight.*` coordinates and the hub addresses are copied into `cinelight`, and so
   into dumps and nightly backups. They are not credentials, and the owner treats the location as not secret.
 - **`apps-net` is external (D2).** If that network is missing, `docker compose up` fails and CineLight (and so
   the lights) does not start, for the sake of history. Accepted: `apps-net` belongs to the long-lived

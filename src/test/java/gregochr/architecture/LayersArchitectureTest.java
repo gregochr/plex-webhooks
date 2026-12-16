@@ -16,9 +16,8 @@ import org.junit.jupiter.api.Test;
  * {@code services.sse} and its {@code events.model}, {@code services.database} (the settings copy and the history
  * storage), {@code lights} (the room's lights for a playback), {@code commands} (the vocabulary of a Plex command) and
  * {@code services.config} (the settings), with the scheduler and the monotonic {@code Ticker} in {@code services}.
- * {@code homecontrol} (the client of hue-service), {@code clients} (the outside web APIs) and the Plex payload types
- * stand alone. A package that is not listed is in no layer, so the rule that lists every package fails until its
- * direction is decided here.
+ * {@code homecontrol} (the client of hue-service) and the Plex payload types stand alone. A package that is
+ * not listed is in no layer, so the rule that lists every package fails until its direction is decided here.
  */
 class LayersArchitectureTest {
 
@@ -41,7 +40,6 @@ class LayersArchitectureTest {
             .layer("Config").definedBy(BASE + ".services.config")
             .layer("PlexPayload").definedBy(BASE + ".services.plex..")
             .layer("HomeControl").definedBy(BASE + ".homecontrol..")
-            .layer("Clients").definedBy(BASE + ".clients..")
             .whereLayer("Wiring").mayNotBeAccessedByAnyLayer()
             .whereLayer("Controllers").mayOnlyBeAccessedByLayers("Wiring")
             .whereLayer("ConfigView").mayOnlyBeAccessedByLayers("Controllers")
@@ -59,7 +57,6 @@ class LayersArchitectureTest {
                 "Execution", "ConfigView", "Sse", "Events", "Controllers", "Wiring")
             .whereLayer("PlexPayload").mayOnlyBeAccessedByLayers("Execution", "Events", "Controllers")
             .whereLayer("HomeControl").mayOnlyBeAccessedByLayers("Lights", "Controllers", "Wiring")
-            .whereLayer("Clients").mayOnlyBeAccessedByLayers("Wiring")
             .because("each layer uses only the ones below it, so the settings, the vocabulary of a Plex command, the "
                 + "lights, the stored history and the HTTP face never depend on each other in a circle")
             .check(Imports.main());
@@ -70,8 +67,7 @@ class LayersArchitectureTest {
         ArchRule rule = classes()
                 .should().resideInAnyPackage(BASE, BASE + ".controllers..", BASE + ".lights..", BASE + ".services",
                 BASE + ".services.config..", BASE + ".services.database..", BASE + ".services.events..",
-                BASE + ".services.plex..", BASE + ".services.sse..", BASE + ".commands..", BASE + ".homecontrol..",
-                BASE + ".clients..")
+                BASE + ".services.plex..", BASE + ".services.sse..", BASE + ".commands..", BASE + ".homecontrol..")
                 .because("a new package must be added to the layers above, with the direction its dependencies "
                         + "may take");
         rule.check(Imports.main());

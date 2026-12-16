@@ -136,7 +136,7 @@ public class SettingsDiffTest {
 
     @DisplayName("Ordinary keys, and look-alikes of spring.datasource, are not excluded")
     @ParameterizedTest
-    @ValueSource(strings = {"postcode", "hue.hub-address", "hue.start-scene", "plex.movie-play-enabled",
+    @ValueSource(strings = {"daylight.zone", "hue.hub-address", "hue.start-scene", "plex.movie-play-enabled",
         "sse.heartbeat-interval", "app.admin.username", "spring.datasources.url", "spring.datasource-pool",
         "my.spring.datasource.url", "spring.application.name"})
     public void includedKeys(String key) {

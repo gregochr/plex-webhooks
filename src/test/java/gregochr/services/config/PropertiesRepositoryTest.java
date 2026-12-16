@@ -82,7 +82,7 @@ public class PropertiesRepositoryTest {
     @Test
     public void testReadAllEntriesGroupsBySectionTitle() {
         MockEnvironment env = new MockEnvironment()
-                .withProperty("postcode", "DH1 4HU")
+                .withProperty("daylight.zone", "Europe/London")
                 .withProperty("dashboard.admin-tab-enabled", "true");
         PropertiesRepository repo = new PropertiesRepository(env);
 
@@ -90,8 +90,8 @@ public class PropertiesRepositoryTest {
 
         assertEquals("General", sections.get(0).title());
         assertEquals(2, sections.get(0).entries().size());
-        assertEquals("postcode", sections.get(0).entries().get(0).getKey());
-        assertEquals("DH1 4HU", sections.get(0).entries().get(0).getValue());
+        assertEquals("daylight.zone", sections.get(0).entries().get(0).getKey());
+        assertEquals("Europe/London", sections.get(0).entries().get(0).getValue());
         assertEquals("debug", sections.get(0).entries().get(1).getKey());
         assertEquals("", sections.get(0).entries().get(1).getValue());
         assertEquals("Dashboard Configuration", sections.get(1).title());

@@ -87,11 +87,11 @@ run() {
 TAB=$'\t'
 
 # ============================ settings (no arguments) ======================================================
-export FAKE_ROWS='hue.hub-address=192.0.2.1\nplex.movie-play-enabled=true\npostcode=DH1 4HU'
+export FAKE_ROWS='hue.hub-address=192.0.2.1\nplex.movie-play-enabled=true\ndaylight.zone=Europe/London'
 run
 check "settings: exits 0" "$(equals "$STATUS" 0)" "status=$STATUS" "$ERR"
 check "settings: prints every key=value line, in the order psql returned them" \
-    "$(has "$OUT" $'hue.hub-address=192.0.2.1\nplex.movie-play-enabled=true\npostcode=DH1 4HU')" "$OUT"
+    "$(has "$OUT" $'hue.hub-address=192.0.2.1\nplex.movie-play-enabled=true\ndaylight.zone=Europe/London')" "$OUT"
 check "settings: the header says the file's sections are not kept and credentials are not stored" \
     "$(has "$OUT" "sections and comments are not kept")" "$OUT"
 check "settings: ends with the keys to re-add by hand" \
@@ -113,7 +113,7 @@ check "settings: an empty table prints the header and the trailer, exit 0" \
     "$(equals "$STATUS$(grep -vc '^#' <<< "$OUT" || true)" "00")" "status=$STATUS" "$OUT"
 
 # ============================ --changes ===================================================================
-export FAKE_ROWS="2024-03-15T12:00:00Z${TAB}sse.heartbeat-interval${TAB}10000${TAB}25000${TAB}dashboard\n2024-03-15T11:00:00Z${TAB}postcode${TAB}(none)${TAB}DH1 4HU${TAB}initial"
+export FAKE_ROWS="2024-03-15T12:00:00Z${TAB}sse.heartbeat-interval${TAB}10000${TAB}25000${TAB}dashboard\n2024-03-15T11:00:00Z${TAB}daylight.zone${TAB}(none)${TAB}Europe/London${TAB}initial"
 run --changes
 check "changes: default is 20, passed with -v n=" "$(has "$LOG" "-At -v n=20")" "$LOG"
 check "changes: exits 0" "$(equals "$STATUS" 0)" "status=$STATUS" "$ERR"

@@ -108,7 +108,8 @@ Maven in the foreground. Detail, plus PIT, the live-API tests and OWASP: `docs/e
 - **Periodic work uses `ScheduledTaskManager`**; do not invent another scheduling pattern.
 - **hue-service owns the bridge.** `gregochr.homecontrol.HomeControlHue` is the only code that talks to it (with
   `X-Client-Id: cinelight`); what the lights do per event is `gregochr.lights.PlaybackLights`.
-- **Live network calls only in `@Tag("real-api")` tests**, which the gate excludes.
+- **No test makes a live network call.** Outbound HTTP is hue-service only, behind `HomeControlHue`.
+- **The daylight gate is off by default and fails open.** It gates `media.play` and `media.resume` only (never a pause, the credits, a stop or a Debug recall); an invalid `daylight.*` value turns it off with a warning and never stops the app. Detail: `docs/engineering/dev-and-testing.md` ("Daylight gate"), `AGENTS.md`.
 
 ---
 

@@ -1,5 +1,6 @@
 package gregochr.controllers;
 
+import gregochr.support.DaylightGates;
 import gregochr.commands.execution.PlexCommand;
 import gregochr.commands.PlexCommandConfig;
 import gregochr.support.LogCapture;
@@ -66,6 +67,7 @@ public class PlexControllerTest {
         configs.put(PlexMediaType.MOVIE, new PlexMediaTypeConfig(true, true, true, true, false));
         configs.put(PlexMediaType.EPISODE, new PlexMediaTypeConfig(false, false, false, false, false));
         playbackService = new PlaybackService(playbackLights, configService, new PlexCommandConfig(configs),
+                DaylightGates.off(),
                 sseService, new PlexPayloadSanitizer(), new PlaybackHistory(), FIXED,
                 Optional.empty());
         controller = new PlexController(playbackService);

@@ -54,10 +54,6 @@
         <!-- Skip the React build (npm ci + npm run build) with -Dfrontend.skip=true: for the inner Java loop, and
              for the PIT and live-API workflows, which never need the SPA. Java tests do not depend on it. -->
         <frontend.skip>false</frontend.skip>
-        <!-- Tests tagged "real-api" call live third-party services (sunrise-sunset.org, postcodes.io).
-             They are excluded from the build gate so provider data changes cannot break every PR.
-             Run them on purpose with: ./mvnw test -Dsurefire.excludedGroups= -Dgroups=real-api -->
-        <surefire.excludedGroups>real-api</surefire.excludedGroups>
         <!-- PIT targets. Narrow a run with: -Dpit.targetClasses='gregochr.services.config.*' -->
         <pit.targetClasses>gregochr.commands.*,gregochr.services.*,gregochr.controllers.*,gregochr.homecontrol.*,gregochr.lights.*</pit.targetClasses>
     </properties>
@@ -226,13 +222,12 @@
                 </executions>
             </plugin>
 
-            <!-- ── Surefire: excludes the live-API group by default ────────── -->
+            <!-- ── Surefire ────────── -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>@{argLine} -XX:+EnableDynamicAgentLoading</argLine>
-                    <excludedGroups>${surefire.excludedGroups}</excludedGroups>
                     <systemPropertyVariables>
                         <pact_do_not_track>true</pact_do_not_track>
                         <pact.writer.overwrite>true</pact.writer.overwrite>
@@ -414,7 +409,6 @@
                     <timestampedReports>false</timestampedReports>
                     <excludedClasses>
                         <param>gregochr.Main</param>
-                        <param>gregochr.RestClientConfig</param>
                         <!-- Only the embedded-Postgres tests cover these, and those are excluded from PIT below. -->
                         <param>gregochr.services.events.PostgresPlaybackEventRepository</param>
                         <param>gregochr.services.events.PlaybackDatabaseConfig</param>
@@ -432,6 +426,24 @@
         </plugins>
     </build>
 
+    <!-- solar-utils (offline sunrise and sunset) is served only by JitPack. The repository id must stay "jitpack": the
+         setup-java settings.xml in CI carries GITHUB_TOKEN for the id "github", and no other id may ever receive a
+         credential. Only the group com.github.gregochr may come from it: .mvn/maven.config switches on the resolver's
+         groupId filter and .mvn/rrf/groupId-jitpack.txt lists that one group, so every other artifact comes from
+         Maven Central. Releases only. -->
+    <repositories>
+        <repository>
+            <id>jitpack</id>
+            <url>https://jitpack.io</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -444,6 +456,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Pinned to a commit (what tag v2.1.0 pointed at on 2026-12-16; the tag has moved once), not to the mutable tag. -->
+        <dependency>
+            <groupId>com.github.gregochr</groupId>
+            <artifactId>solar-utils</artifactId>
+            <version>3625e28a0b</version>
         </dependency>
         <!-- Optional database (D2). Flyway comes as flyway-core + flyway-database-postgresql, NOT the Flyway starter,
              so there is no Flyway auto-configuration; DatabaseConfig builds it in code when a URL is configured. -->

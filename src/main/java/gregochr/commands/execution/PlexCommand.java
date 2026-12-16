@@ -4,6 +4,7 @@ import gregochr.commands.PlexCommandConfig;
 import gregochr.commands.PlexEvent;
 import gregochr.commands.PlexMediaType;
 import gregochr.commands.PlexOutcome;
+import gregochr.lights.DaylightGate;
 import gregochr.lights.Playback;
 import gregochr.lights.PlaybackLights;
 import gregochr.services.config.ConfigService;
@@ -114,24 +115,25 @@ public class PlexCommand {
 
     /** Legacy form of {@link #run}: true only when a scene was activated. */
     public boolean execute(PlaybackLights lights, ConfigService configService,
-            PlexCommandConfig plexCommandConfig) {
-        return run(lights, configService, plexCommandConfig).isApplied();
+            PlexCommandConfig plexCommandConfig, DaylightGate daylightGate) {
+        return run(lights, configService, plexCommandConfig, daylightGate).isApplied();
     }
 
     /**
      * Runs the command and reports what happened. The checks run in order: an unsupported event first (it never
      * touches the lights whatever the Hue switch says), then Hue disabled, an unknown media type, the per-type rule,
-     * the playback's skip flag, and finally the lights themselves. A {@code media.stop} ends its playback session
-     * whatever the checks say; they only stop its recall.
+     * the playback's skip flag, the daylight gate (a real {@code media.play} or {@code media.resume}, the two events
+     * that dim, and never a Debug recall) and finally the lights themselves. A {@code media.stop} ends its playback
+     * session whatever the checks say; they only stop its recall.
      */
     public PlexOutcome run(PlaybackLights lights, ConfigService configService,
-            PlexCommandConfig plexCommandConfig) {
+            PlexCommandConfig plexCommandConfig, DaylightGate daylightGate) {
         if (plexEvent == null) {
             LOGGER.debug("[ Ignoring unrecognized Plex event: {} ]", this);
             return PlexOutcome.of(PlexOutcome.Kind.IGNORED_UNSUPPORTED);
         }
 
-        PlexOutcome refused = refusal(configService, plexCommandConfig);
+        PlexOutcome refused = refusal(configService, plexCommandConfig, daylightGate);
         if (plexEvent == PlexEvent.STOP && !recallOnly) {
             return lights.stop(playback, refused);
         }
@@ -144,7 +146,8 @@ public class PlexCommand {
     }
 
     /** Why the lights must not act on this event, or null when they may. */
-    private PlexOutcome refusal(ConfigService configService, PlexCommandConfig plexCommandConfig) {
+    private PlexOutcome refusal(ConfigService configService, PlexCommandConfig plexCommandConfig,
+            DaylightGate daylightGate) {
         if (!configService.isHueIntegrationEnabled()) {
             LOGGER.info("[ Hue integration disabled, skipping ]");
             return PlexOutcome.of(PlexOutcome.Kind.IGNORED_HUE_DISABLED);
@@ -164,6 +167,16 @@ public class PlexCommand {
             LOGGER.info("[ Plex {} command skipped: the playback asked for no dimming ]", plexEvent.name());
             return PlexOutcome.of(PlexOutcome.Kind.IGNORED_SKIP_FLAG);
         }
+
+        if (dims() && daylightGate.isDaylight()) {
+            LOGGER.info("[ Plex {} command skipped: it is daylight ]", plexEvent.name());
+            return PlexOutcome.of(PlexOutcome.Kind.IGNORED_DAYLIGHT);
+        }
         return null;
+    }
+
+    /** True for a real {@code media.play} or {@code media.resume}: the events that dim, and never a Debug recall. */
+    private boolean dims() {
+        return !recallOnly && (plexEvent == PlexEvent.PLAY || plexEvent == PlexEvent.RESUME);
     }
 }

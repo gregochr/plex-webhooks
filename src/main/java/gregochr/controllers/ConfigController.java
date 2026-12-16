@@ -31,6 +31,19 @@ public class ConfigController {
     private final SseService sseService;
     private final ConfigurationViewService configurationViewService;
     private final ClientConfigService clientConfigService;
+    /**
+     * Held while a change is made, the snapshot of it is taken and the {@code config} event is queued, so that the
+     * events leave in the order the changes were made (a dashboard keeps the newest and drops what an event has
+     * overtaken). Queuing is quick: the sending itself is done by {@link SseService}'s one ordered dispatcher, off
+     * this lock.
+     */
+    private final Object changeOrder = new Object();
+
+    /** A change to the configuration, made under {@link #changeOrder}. */
+    @FunctionalInterface
+    private interface Change {
+        void apply() throws IOException;
+    }
 
     /**
      * Creates the controller.
@@ -63,12 +76,23 @@ public class ConfigController {
     @PutMapping("/hue-enabled")
     public ClientConfig setHueEnabled(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
-        configService.setHueIntegrationEnabled(enabled);
 
-        return broadcastConfig();
+        synchronized (changeOrder) {
+            configService.setHueIntegrationEnabled(enabled);
+            return snapshotAndBroadcast();
+        }
     }
 
-    private ClientConfig broadcastConfig() {
+    /** Makes a change, takes the snapshot of the result and queues its event, in that order, as one step. */
+    private ClientConfig changeAndBroadcast(Change change) throws IOException {
+        synchronized (changeOrder) {
+            change.apply();
+            return snapshotAndBroadcast();
+        }
+    }
+
+    /** Only under {@link #changeOrder}. */
+    private ClientConfig snapshotAndBroadcast() {
         ClientConfig config = clientConfigService.snapshot();
         sseService.broadcastConfig(config);
         return config;
@@ -95,8 +119,7 @@ public class ConfigController {
             }
         }
 
-        configurationViewService.saveProperties(updates);
-        broadcastConfig();
+        changeAndBroadcast(() -> configurationViewService.saveProperties(updates));
 
         return ResponseEntity.ok(body);
     }
@@ -115,8 +138,7 @@ public class ConfigController {
             return ResponseEntity.badRequest().build();
         }
 
-        configurationViewService.saveProperties(Map.of(key, sceneId));
-        broadcastConfig();
+        changeAndBroadcast(() -> configurationViewService.saveProperties(Map.of(key, sceneId)));
 
         return ResponseEntity.ok(Map.of("key", key, "sceneId", sceneId));
     }
@@ -153,9 +175,7 @@ public class ConfigController {
             return ResponseEntity.badRequest().body(Map.of("field", e.key(), "message", e.getMessage()));
         }
 
-        configurationViewService.saveProperties(updates);
-
-        return ResponseEntity.ok(broadcastConfig());
+        return ResponseEntity.ok(changeAndBroadcast(() -> configurationViewService.saveProperties(updates)));
     }
 
     /**

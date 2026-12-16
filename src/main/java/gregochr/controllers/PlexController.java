@@ -14,6 +14,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+/** Receives Plex webhooks at {@code POST /plex} and hands each one to the playback queue. */
 @RestController
 public class PlexController {
     private static final Logger LOGGER = LogManager.getLogger(PlexController.class);
@@ -24,10 +25,22 @@ public class PlexController {
             .build();
     private final PlaybackService playbackService;
 
+    /**
+     * Creates the controller.
+     *
+     * @param playbackService the queue each webhook event is submitted to
+     */
     public PlexController(PlaybackService playbackService) {
         this.playbackService = playbackService;
     }
 
+    /**
+     * Handles one Plex webhook, sent as multipart form data with a JSON {@code payload} part. Parses it into a command
+     * and submits it to the playback queue, so the webhook is answered at once and the lights follow in arrival order.
+     * A malformed payload surfaces as a 500 through the global exception handler.
+     *
+     * @param payload the JSON text Plex sent
+     */
     @RequestMapping(value = "/plex", method = RequestMethod.POST, consumes = { "multipart/form-data" } )
     public void plexEvent(@RequestParam String payload) {
         PlexPayloadDto bean = OBJECT_MAPPER.readerFor(PlexPayloadDto.class).readValue(payload);

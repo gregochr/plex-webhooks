@@ -21,6 +21,12 @@ public enum PlexEvent {
         return event;
     }
 
+    /**
+     * Finds the event for a Plex webhook event name.
+     *
+     * @param event the name as Plex sends it, such as {@code media.play}
+     * @return the matching event, or empty if it is not one CineLight acts on
+     */
     public static Optional<PlexEvent> fromEvent(String event) {
         return Arrays.stream(values())
                 .filter(e -> e.event.equals(event))

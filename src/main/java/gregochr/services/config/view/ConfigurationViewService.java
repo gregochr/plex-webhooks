@@ -19,6 +19,11 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+/**
+ * Reads the settings file for the configuration page, saves edits to it and validates the values the
+ * configuration endpoints may write. A save publishes a {@link PropertiesUpdatedEvent} so running components
+ * reload.
+ */
 @Service
 public class ConfigurationViewService {
 
@@ -35,6 +40,13 @@ public class ConfigurationViewService {
     private final ConfigurationViewFormatter formatter;
     private final ApplicationEventPublisher eventPublisher;
 
+    /**
+     * Creates the service.
+     *
+     * @param repository reads and writes the settings file
+     * @param formatter turns raw entries into display sections
+     * @param eventPublisher publishes {@link PropertiesUpdatedEvent} after a save
+     */
     public ConfigurationViewService(PropertiesRepository repository, ConfigurationViewFormatter formatter,
                                     ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
@@ -71,6 +83,12 @@ public class ConfigurationViewService {
         return IntervalSettings.parseIntervalMs(value) != null;
     }
 
+    /**
+     * Checks whether a media type is one Plex sends, such as {@code movie} or {@code episode}.
+     *
+     * @param mediaType the type to check
+     * @return true if it is a known {@link PlexMediaType} type
+     */
     public boolean isValidMediaType(String mediaType) {
         return VALID_MEDIA_TYPES.contains(mediaType);
     }
@@ -95,6 +113,12 @@ public class ConfigurationViewService {
         return sceneId != null && SCENE_ID_PATTERN.matcher(sceneId).matches();
     }
 
+    /**
+     * Checks whether a key is one of the two scene settings, {@code hue.start-scene} or {@code hue.stop-scene}.
+     *
+     * @param key the property key to check
+     * @return true if the key is a scene setting
+     */
     public boolean isValidSceneKey(String key) {
         return VALID_SCENE_KEYS.contains(key);
     }

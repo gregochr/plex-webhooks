@@ -27,6 +27,16 @@ public class PlaybackReadyListener implements DatabaseReadyListener {
     private final Clock clock;
     private final ScheduledTaskManager retentionTask;
 
+    /**
+     * Creates the listener and its daily retention task, which starts when the database is ready.
+     *
+     * @param repository stores and reads playback events
+     * @param history the in-memory history to seed
+     * @param playbackService whose next id is raised
+     * @param writer the writer to mark ready or not ready
+     * @param taskScheduler runs the retention task
+     * @param clock the application clock, used to work out the retention cut-off
+     */
     public PlaybackReadyListener(PlaybackEventRepository repository, PlaybackHistory history,
             PlaybackService playbackService, PlaybackHistoryWriter writer, TaskScheduler taskScheduler, Clock clock) {
         this.repository = repository;

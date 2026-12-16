@@ -46,6 +46,13 @@ public class PlaybackHistoryWriter {
     private volatile Runnable schemaMissingHandler = () -> { };
     private Thread worker;
 
+    /**
+     * Creates a writer with the default queue size (1000) and shutdown drain time (5 s). It stores nothing until
+     * {@link #start()} runs and {@link #markReady()} is called.
+     *
+     * @param repository where events are stored
+     * @param clock the application clock, used to rate-limit warnings
+     */
     public PlaybackHistoryWriter(PlaybackEventRepository repository, Clock clock) {
         this(repository, clock, QUEUE_CAPACITY, DRAIN_TIMEOUT, new Ticker());
     }

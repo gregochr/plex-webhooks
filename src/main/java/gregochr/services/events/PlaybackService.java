@@ -62,6 +62,19 @@ public class PlaybackService {
                 EventQueue.inline());
     }
 
+    /**
+     * Creates the service as Spring wires it, with the queue that runs submitted events in order.
+     *
+     * @param playbackLights runs lighting commands
+     * @param configService supplies the Hue integration flag
+     * @param plexCommandConfig says which commands are enabled for each media type
+     * @param sseService broadcasts each recorded event and the new now-playing state
+     * @param sanitizer cleans incoming payloads before they are recorded
+     * @param history the in-memory event history
+     * @param clock supplies event timestamps and ids
+     * @param writer the database writer, present only when a database is configured
+     * @param queue runs submitted events one at a time
+     */
     @Autowired
     public PlaybackService(PlaybackLights playbackLights, ConfigService configService,
             PlexCommandConfig plexCommandConfig, SseService sseService, PlexPayloadSanitizer sanitizer,
@@ -187,6 +200,11 @@ public class PlaybackService {
         return history.newestFirst(limit);
     }
 
+    /**
+     * The current now-playing state, updated with each recorded media event.
+     *
+     * @return the latest snapshot; idle until the first media event
+     */
     public NowPlaying nowPlaying() {
         return nowPlaying;
     }

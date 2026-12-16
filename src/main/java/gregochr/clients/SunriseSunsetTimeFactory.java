@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
 
+/** Parses the sunrise and sunset strings of a provider result into {@link LocalTime} values. */
 public class SunriseSunsetTimeFactory {
     private static final Logger LOGGER = LogManager.getLogger(SunriseSunsetTimeFactory.class);
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("h:mm:ss a", Locale.ENGLISH);

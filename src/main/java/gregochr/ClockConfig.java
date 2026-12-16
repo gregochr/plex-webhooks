@@ -12,6 +12,7 @@ import java.time.Clock;
 @Configuration
 public class ClockConfig {
 
+    /** Creates the {@link Clock} bean from the system default time zone. */
     @Bean
     public Clock clock() {
         return Clock.systemDefaultZone();

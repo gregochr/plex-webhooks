@@ -38,6 +38,16 @@ public class HueStatusController {
     private final ScheduledTaskManager scheduledTaskManager;
     private final Clock clock;
 
+    /**
+     * Creates the controller and its status broadcast schedule.
+     *
+     * @param homeControlHue the client for hue-service
+     * @param configService tells whether the Hue integration is switched on
+     * @param sseService the stream the status is broadcast to
+     * @param intervalMs how often the status is broadcast, in milliseconds
+     * @param taskScheduler runs the broadcast
+     * @param clock the time source for the status timestamp
+     */
     public HueStatusController(
             HomeControlHue homeControlHue,
             ConfigService configService,
@@ -53,26 +63,43 @@ public class HueStatusController {
                 intervalMs, "hue.status-interval", "hue status broadcast", this::broadcastStatus, LOGGER);
     }
 
+    /** Starts the periodic status broadcast once the bean is built. */
     @PostConstruct
     public void init() {
         scheduledTaskManager.start();
     }
 
+    /** Stops the periodic status broadcast when the bean is destroyed. */
     @PreDestroy
     public void destroy() {
         scheduledTaskManager.shutdown();
     }
 
+    /**
+     * Reapplies the broadcast interval when the {@code hue.status-interval} setting changes.
+     *
+     * @param event the settings that were updated
+     */
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         scheduledTaskManager.onPropertiesUpdated(event);
     }
 
+    /**
+     * The current Hue status: {@code GET /api/hue/status}.
+     *
+     * @return the status map
+     */
     @GetMapping("/status")
     public Map<String, Object> getStatus() {
         return buildStatus();
     }
 
+    /**
+     * Asks hue-service for the bridge state: {@code GET /api/hue/test-connection}.
+     *
+     * @return whether the bridge is connected and its id, which is null when unknown
+     */
     @GetMapping("/test-connection")
     public Map<String, Object> testConnectionEndpoint() {
         Optional<BridgeStatus> status = homeControlHue.bridgeStatus();
@@ -82,6 +109,7 @@ public class HueStatusController {
         return body;
     }
 
+    /** Broadcasts the Hue status to dashboards over SSE, skipping the lookup when nobody is subscribed. */
     public void broadcastStatus() {
         if (sseService.getClientCount() == 0) {
             return;

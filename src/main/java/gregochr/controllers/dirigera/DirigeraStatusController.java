@@ -22,6 +22,7 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.function.Supplier;
 
+/** Reports whether the Dirigera hub accepts a TCP connection on port 8443, on request and on a schedule over SSE. */
 @RestController
 @RequestMapping("/api/dirigera")
 public class DirigeraStatusController {
@@ -35,6 +36,15 @@ public class DirigeraStatusController {
     private final Clock clock;
     private final Supplier<Socket> socketFactory;
 
+    /**
+     * Creates the controller and its status broadcast schedule.
+     *
+     * @param hubAddress the hub's host name or address
+     * @param sseService the stream the status is broadcast to
+     * @param intervalMs how often the status is broadcast, in milliseconds
+     * @param taskScheduler runs the broadcast
+     * @param clock the time source for the status timestamp
+     */
     @Autowired
     public DirigeraStatusController(
             @Value("${dirigera.hub-address}") String hubAddress,
@@ -56,16 +66,23 @@ public class DirigeraStatusController {
                 intervalMs, "dirigera.status-interval", "dirigera status broadcast", this::broadcastStatus, LOGGER);
     }
 
+    /** Starts the periodic status broadcast once the bean is built. */
     @PostConstruct
     public void init() {
         scheduledTaskManager.start();
     }
 
+    /** Stops the periodic status broadcast when the bean is destroyed. */
     @PreDestroy
     public void destroy() {
         scheduledTaskManager.shutdown();
     }
 
+    /**
+     * Reapplies the broadcast interval when the {@code dirigera.status-interval} setting changes.
+     *
+     * @param event the settings that were updated
+     */
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         scheduledTaskManager.onPropertiesUpdated(event);
@@ -76,6 +93,7 @@ public class DirigeraStatusController {
         return buildStatus();
     }
 
+    /** Broadcasts the hub status to dashboards over SSE, skipping the connection test when nobody is subscribed. */
     public void broadcastStatus() {
         if (sseService.getClientCount() == 0) {
             return;

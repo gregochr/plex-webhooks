@@ -57,6 +57,16 @@ public class HueSceneCatalog {
     public record View(List<HueSceneSummary> scenes, Selection start, Selection stop) {
     }
 
+    /**
+     * Creates the catalog and its refresh schedule.
+     *
+     * @param homeControlHue the client for hue-service
+     * @param configService tells whether the Hue integration is switched on
+     * @param lightingSettings the configured group and start and stop scenes
+     * @param intervalMs how often the catalog is refreshed, in milliseconds
+     * @param taskScheduler runs the scheduled and the one-off refreshes
+     * @param clock the time source for scheduling
+     */
     public HueSceneCatalog(
             HomeControlHue homeControlHue,
             ConfigService configService,
@@ -73,17 +83,25 @@ public class HueSceneCatalog {
                 "hue.scene-catalog-interval", "hue scene catalog refresh", this::refresh, LOGGER);
     }
 
+    /** Starts the scheduled refresh and queues one refresh shortly after boot. */
     @PostConstruct
     public void init() {
         scheduledTaskManager.start();
         refreshSoon();
     }
 
+    /** Stops the scheduled refresh when the bean is destroyed. */
     @PreDestroy
     public void destroy() {
         scheduledTaskManager.shutdown();
     }
 
+    /**
+     * Reapplies the refresh interval when {@code hue.scene-catalog-interval} changes, and queues a refresh when the
+     * start or stop scene changes.
+     *
+     * @param event the settings that were updated
+     */
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         scheduledTaskManager.onPropertiesUpdated(event);

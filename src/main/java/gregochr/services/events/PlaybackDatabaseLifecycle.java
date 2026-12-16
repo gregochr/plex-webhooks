@@ -52,6 +52,15 @@ public class PlaybackDatabaseLifecycle {
     private boolean gaveUp;
     private long suspectUntilMillis;
 
+    /**
+     * Creates the lifecycle and registers its restart hook with each listener; the task starts on
+     * {@link #start()}.
+     *
+     * @param migrator runs the schema migration, throwing a {@link RuntimeException} if it fails
+     * @param listeners told in order when the database is ready; copied
+     * @param taskScheduler runs the retry task
+     * @param clock times the guard against restarting the migration in a loop
+     */
     public PlaybackDatabaseLifecycle(Runnable migrator, List<DatabaseReadyListener> listeners,
             TaskScheduler taskScheduler, Clock clock) {
         this.migrator = migrator;
@@ -88,6 +97,7 @@ public class PlaybackDatabaseLifecycle {
         }
     }
 
+    /** Stops the migration task and every listener's own tasks when the context shuts down. */
     @PreDestroy
     public void stop() {
         migrationTask.shutdown();

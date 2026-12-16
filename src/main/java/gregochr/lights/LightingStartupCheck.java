@@ -22,11 +22,18 @@ public class LightingStartupCheck {
     private final ConfigService configService;
     private final PlexCommandConfig plexCommandConfig;
 
+    /**
+     * Creates the check.
+     *
+     * @param configService tells whether the Hue integration is switched on
+     * @param plexCommandConfig tells which Plex event rules are enabled
+     */
     public LightingStartupCheck(ConfigService configService, PlexCommandConfig plexCommandConfig) {
         this.configService = configService;
         this.plexCommandConfig = plexCommandConfig;
     }
 
+    /** Runs once the application is ready and logs a warning if Hue is on but the movie scrobble rule is off. */
     @EventListener(ApplicationReadyEvent.class)
     public void check() {
         if (configService.isHueIntegrationEnabled()

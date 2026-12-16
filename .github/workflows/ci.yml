@@ -178,7 +178,11 @@ jobs:
 
           # A wrong path mapping reports "No lines with coverage information" and passes
           # silently. If the diff touches production code that report is a failure, not a pass.
-          TOUCHED_MAIN=$(git diff --no-renames --name-only "origin/$BASE_REF"...HEAD -- src/main/java || true)
+          # Only a change that adds or edits code counts: a diff of Javadoc, comments and blank lines alone has no
+          # executable line, so "No lines with coverage information" is then the correct answer, not a bad mapping.
+          TOUCHED_MAIN=$(git diff --no-renames -U0 "origin/$BASE_REF"...HEAD -- src/main/java \
+            | grep -E '^[+-][^+-]' \
+            | grep -vE '^[+-][[:space:]]*(/\*\*?|\*/?|//|$)' || true)
           if [ -n "$TOUCHED_MAIN" ] \
               && grep -qs "No lines with coverage information" \
                 "$RUNNER_TEMP/diff-cover.txt" "$RUNNER_TEMP/diff-cover.md"; then

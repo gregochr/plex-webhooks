@@ -37,6 +37,11 @@ public class PostgresSettingsRepository implements SettingsRepository {
 
     private final JdbcClient jdbc;
 
+    /**
+     * Creates the repository.
+     *
+     * @param jdbc the client over the application's {@code DataSource}
+     */
     public PostgresSettingsRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }

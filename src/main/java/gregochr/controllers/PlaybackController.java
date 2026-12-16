@@ -19,6 +19,11 @@ public class PlaybackController {
 
     private final PlaybackService playbackService;
 
+    /**
+     * Creates the controller.
+     *
+     * @param playbackService the source of the playback history and the current item
+     */
     public PlaybackController(PlaybackService playbackService) {
         this.playbackService = playbackService;
     }
@@ -29,6 +34,11 @@ public class PlaybackController {
         return playbackService.recent(Math.max(1, Math.min(limit, PlaybackHistory.CAPACITY)));
     }
 
+    /**
+     * What is playing now: {@code GET /api/playback/now}.
+     *
+     * @return the current playback state
+     */
     @GetMapping("/now")
     public NowPlaying now() {
         return playbackService.nowPlaying();

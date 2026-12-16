@@ -106,6 +106,10 @@ Gate on the exit code. In order:
    Size and complexity limits, home-control's values exactly, all failing and covering test sources too: method
    length 60, cyclomatic complexity 12, NPath 200, class fan-out 25, 7 parameters, file length 500, and
    `MissingOverride`. Split a class or extract a method rather than raise a limit.
+   Javadoc: every public type, method and constructor in `src/main` needs a real Javadoc (`MissingJavadocType`,
+   `MissingJavadocMethod`; bean getters and `@Override` methods are exempt), and any `@param`/`@return` written
+   must be valid. `src/test` is exempt from the missing-Javadoc checks only, through
+   `.checkstyle/checkstyle-suppressions.xml`.
 2. **Tests**: every test except those tagged `real-api` (`surefire.excludedGroups`). Tags: none = unit,
    `integration` = Spring context or several real components (no network), `real-api` = live third-party calls,
    `postgres` = runs against embedded PostgreSQL 16 (`io.zonky.test:embedded-postgres`, one server per JVM,
@@ -168,6 +172,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | maven-enforcer, bundle coverage 95/90 | Live (uplift PR 4) |
 | `maven-dependency-plugin:analyze-only` (failOnWarning) | Live (uplift PR 5); the exact-artifact ignore list for runtime-only dependencies was approved by the owner on 2026-12-15 |
 | Checkstyle size and complexity limits (method length, cyclomatic, NPath, fan-out, parameters, file length, `MissingOverride`) | Live (uplift batch 2, 2 of 5); three main methods were extracted and three test classes split behind shared fixture bases |
+| Checkstyle Javadoc on all public types and methods in `src/main` | Live (uplift batch 2, 3 of 5); about 140 comments written, tests exempt |
 | ArchUnit: layers, cycles, coding, wall-clock and test rules | Live (uplift batch 2, 1 of 5); fixing the first run moved classes between packages (see the changelog entry) |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 

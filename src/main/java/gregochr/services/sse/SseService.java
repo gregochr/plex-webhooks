@@ -26,6 +26,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
 
+/**
+ * Keeps the open server-sent-events connections from dashboards and broadcasts playback, configuration and
+ * device-status events to them, with a periodic heartbeat to keep idle connections alive.
+ */
 @Service
 public class SseService {
     private static final Logger LOGGER = LogManager.getLogger(SseService.class);
@@ -42,6 +46,13 @@ public class SseService {
     private final Clock clock;
     private final LongFunction<SseEmitter> emitterFactory;
 
+    /**
+     * Creates the service as Spring wires it, with real {@link SseEmitter}s.
+     *
+     * @param intervalMs the heartbeat interval in milliseconds, from {@code sse.heartbeat-interval}
+     * @param taskScheduler runs the heartbeat
+     * @param clock stamps each client's connection time
+     */
     @Autowired
     public SseService(@Value("${sse.heartbeat-interval}") long intervalMs, TaskScheduler taskScheduler,
             Clock clock) {
@@ -57,21 +68,39 @@ public class SseService {
                 intervalMs, "sse.heartbeat-interval", "heartbeat", this::heartbeat, LOGGER);
     }
 
+    /** Starts the heartbeat task once the bean is built. */
     @PostConstruct
     public void init() {
         scheduledTaskManager.start();
     }
 
+    /** Stops the heartbeat task when the context shuts down. */
     @PreDestroy
     public void destroy() {
         scheduledTaskManager.shutdown();
     }
 
+    /**
+     * Passes a saved-settings event on to the heartbeat task so a changed {@code sse.heartbeat-interval} applies
+     * without a restart.
+     *
+     * @param event the event carrying the saved properties
+     */
     @EventListener
     public void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         scheduledTaskManager.onPropertiesUpdated(event);
     }
 
+    /**
+     * Opens a server-sent-events stream for a client. A connection already held for the same client id is closed
+     * first. The client is removed when its stream completes, times out (after 24 hours) or fails, and is sent a
+     * {@code connected} event straight away so the browser sees the stream open.
+     *
+     * @param clientId the id the client chose, so a reconnect replaces its old stream
+     * @param userAgent the client's {@code User-Agent} header, kept for diagnostics
+     * @param ipAddress the client's remote address, kept for diagnostics
+     * @return the emitter the controller returns as the response
+     */
     public SseEmitter subscribe(String clientId, String userAgent, String ipAddress) {
         // Close any existing connection for this client (reconnect scenario)
         SseClient existingClient = this.clients.remove(clientId);
@@ -109,18 +138,38 @@ public class SseService {
         broadcastEvent("message", event);
     }
 
+    /**
+     * Broadcasts the now-playing state to every client as a {@code now-playing} event.
+     *
+     * @param nowPlaying the state to send
+     */
     public void broadcastNowPlaying(NowPlaying nowPlaying) {
         broadcastEvent("now-playing", nowPlaying);
     }
 
+    /**
+     * Broadcasts the client configuration to every client as a {@code config} event.
+     *
+     * @param config the configuration object, serialised to JSON
+     */
     public void broadcastConfig(Object config) {
         broadcastEvent("config", config);
     }
 
+    /**
+     * Broadcasts the Hue bridge status to every client as a {@code hue-status} event.
+     *
+     * @param status the status object, serialised to JSON
+     */
     public void broadcastHueStatus(Object status) {
         broadcastEvent("hue-status", status);
     }
 
+    /**
+     * Broadcasts the Dirigera hub status to every client as a {@code dirigera-status} event.
+     *
+     * @param status the status object, serialised to JSON
+     */
     public void broadcastDirigeraStatus(Object status) {
         broadcastEvent("dirigera-status", status);
     }
@@ -166,6 +215,10 @@ public class SseService {
         });
     }
 
+    /**
+     * Sends a {@code heartbeat} event to every connected client, dropping any that cannot be written to. Runs on the
+     * {@code sse.heartbeat-interval} schedule; does nothing when no client is connected.
+     */
     public void heartbeat() {
         if (this.clients.isEmpty()) {
             LOGGER.info("No clients to receive heartbeats");

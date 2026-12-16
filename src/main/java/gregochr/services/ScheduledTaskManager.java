@@ -67,6 +67,10 @@ public class ScheduledTaskManager {
         return holder[0];
     }
 
+    /**
+     * Schedules the task at its fixed rate, first running it after the initial delay. Calling it again replaces the
+     * existing schedule.
+     */
     public synchronized void start() {
         scheduleTask(initialDelayMs);
     }
@@ -79,6 +83,7 @@ public class ScheduledTaskManager {
         scheduleTask(firstRunDelayMs);
     }
 
+    /** Cancels the scheduled task, if any, without interrupting a run already in progress. Safe to call repeatedly. */
     public synchronized void shutdown() {
         cancelScheduledTask();
     }
@@ -97,6 +102,11 @@ public class ScheduledTaskManager {
         }
     }
 
+    /**
+     * Hot-reloads the interval when the updated properties contain this task's {@code propertyKey}.
+     * A valid value becomes the new interval and initial delay and the schedule restarts; an invalid value is
+     * logged and ignored. Tasks without a property key, and updates that do not mention the key, are ignored.
+     */
     public synchronized void onPropertiesUpdated(PropertiesUpdatedEvent event) {
         if (propertyKey == null) {
             return;

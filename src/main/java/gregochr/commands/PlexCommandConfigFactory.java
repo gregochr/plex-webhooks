@@ -8,9 +8,17 @@ import org.springframework.core.env.Environment;
 import java.util.EnumMap;
 import java.util.Map;
 
+/** Builds the {@link PlexCommandConfig} from the application properties. */
 @Configuration
 public class PlexCommandConfigFactory {
 
+    /**
+     * Creates the {@link PlexCommandConfig} bean, reading the {@code plex.<type>-<event>-enabled} flag for every
+     * media type and event from the environment. A missing flag reads as off.
+     *
+     * @param env the Spring environment to read the flags from
+     * @return the config bean
+     */
     @Bean
     public PlexCommandConfig plexCommandConfig(Environment env) {
         Map<PlexMediaType, PlexMediaTypeConfig> configs = new EnumMap<>(PlexMediaType.class);

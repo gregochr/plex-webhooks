@@ -10,6 +10,10 @@ import gregochr.services.config.ConfigService;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+/**
+ * One Plex event to act on: the event, the media it is about, and the playback it carries. {@link #run} decides
+ * whether it changes the lights.
+ */
 public class PlexCommand {
     private static final Logger LOGGER = LogManager.getLogger(PlexCommand.class);
 
@@ -22,6 +26,14 @@ public class PlexCommand {
     private final boolean skipLights;
     private final boolean recallOnly;
 
+    /**
+     * A command for a recognised event with no playback details and no skipped lights.
+     *
+     * @param plexEvent the recognised event
+     * @param title the media title
+     * @param duration the media length
+     * @param mediaType the media type, may be null
+     */
     public PlexCommand(PlexEvent plexEvent, String title, int duration, PlexMediaType mediaType) {
         this(plexEvent, title, duration, mediaType, Playback.unknown(), false);
     }
@@ -55,6 +67,12 @@ public class PlexCommand {
         this.skipLights = skipLights;
     }
 
+    /**
+     * A command for an event name CineLight does not act on. {@link #run} ignores it.
+     *
+     * @param unknownEvent the event name as Plex sent it
+     * @param mediaType the media type, may be null
+     */
     public PlexCommand(String unknownEvent, PlexMediaType mediaType) {
         this.plexEvent = null;
         this.event = unknownEvent;

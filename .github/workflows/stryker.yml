@@ -1,8 +1,9 @@
 name: Frontend mutation testing
 
-# Stryker over frontend/src (the Vitest suite). A full run takes about 35 minutes, too long for every PR, so it runs
-# weekly, on demand, and on a PR that changes the Stryker config or its dependencies. The break threshold is in
-# frontend/stryker.config.json; Stryker exits non-zero below it.
+# Stryker over frontend/src (the Vitest suite). A full run takes about 40 minutes, so only the weekly and manual runs
+# are full. A pull request that touches frontend/ runs Stryker in incremental mode: it reuses the previous result
+# (frontend/reports/stryker-incremental.json, kept in the Actions cache) and re-tests only the mutants whose code or
+# tests changed. The break threshold is in frontend/stryker.config.json; Stryker exits non-zero below it, in both modes.
 
 on:
   schedule:
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'frontend/stryker.config.json'
+      - 'frontend/**'
       - '.github/workflows/stryker.yml'
 
 permissions:
@@ -40,8 +41,21 @@ jobs:
       - name: Install dependencies
         run: cd frontend && npm ci
 
-      - name: Stryker
-        run: cd frontend && npm run test:mutation
+      # The weekly run writes a full result under a new key; a PR restores the newest one and updates it.
+      - name: Restore the incremental result
+        uses: actions/cache@v4
+        with:
+          path: frontend/reports/stryker-incremental.json
+          key: stryker-incremental-${{ github.run_id }}
+          restore-keys: stryker-incremental-
+
+      - name: Stryker (full)
+        if: github.event_name != 'pull_request'
+        run: cd frontend && npm run test:mutation -- --incremental --force
+
+      - name: Stryker (incremental)
+        if: github.event_name == 'pull_request'
+        run: cd frontend && npm run test:mutation -- --incremental
 
       - name: Write the score to the summary
         if: always()

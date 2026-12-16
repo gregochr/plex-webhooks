@@ -196,10 +196,11 @@ Each PR in the table updates its row when it merges.
   diff or any error means the full build runs. `--no-renames` stops a rename into `docs/` from hiding deleted code.
 - **Build, Test & Coverage**: `./mvnw clean verify` (which also builds the SPA, see "The frontend"), then on PRs `diff-cover` at 90% of changed lines with a step
   summary. Uploads the JaCoCo and SpotBugs reports. Check names are stable: the auto-merge workflow reads them.
-- **Frontend mutation testing** (`stryker.yml`, weekly, manual, and PRs that change its config): Stryker over
-  `frontend/src` with the Vitest runner, `npm run test:mutation`, about 40 minutes, break threshold 83 in
-  `frontend/stryker.config.json`. Too slow for every PR, so a PR that changes `frontend/src` is held to the
-  per-file Vitest floor and the weekly run catches drift.
+- **Frontend mutation testing** (`stryker.yml`): Stryker over `frontend/src` with the Vitest runner
+  (`npm run test:mutation`), break threshold 83 in `frontend/stryker.config.json`. The weekly and manual runs are
+  full (about 40 minutes, `--incremental --force`, which also refreshes the result in the Actions cache). A PR that
+  touches `frontend/` runs `--incremental`: it restores the newest cached `reports/stryker-incremental.json` and
+  re-tests only the mutants whose code or tests changed.
 - **Frontend, Lint & Test** (job `frontend`): Node 22, `npm ci`, `npm run lint` (0 warnings), `npm run test:coverage`
   (99% lines / 96% branches in every file), on PRs `diff-cover` at 90% of changed `frontend/src` lines, and
   `npm audit --audit-level=high`. lcov `SF:` paths are relative to `frontend/` but diff-cover resolves them against

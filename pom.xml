@@ -716,6 +716,8 @@
                             <mutators>
                                 <mutator>STRONGER</mutator>
                             </mutators>
+                            <!-- ArchUnit tests read class files, so they kill no mutant and only cost time per mutant.
+                                 Owner-approved 2026-12-16: *ArchitectureTest classes are excluded from PIT. -->
                             <excludedTestClasses>
                                 <param>*ArchitectureTest</param>
                             </excludedTestClasses>

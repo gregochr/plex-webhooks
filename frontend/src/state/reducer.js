@@ -75,7 +75,12 @@ export function reducer(state, action) {
       };
     case 'now-playing':
       return live(state, 'nowPlaying', action.data);
+    // A `generation` (a save's answer carries the one it was sent at) is applied only if no other config from the
+    // server has arrived since: that one is newer, or carries the same values. An SSE config has none: always applied.
     case 'config':
+      if (action.generation !== undefined && action.generation !== state.configGeneration) {
+        return state;
+      }
       return {
         ...live(state, 'config', action.data),
         pendingWrite: null,

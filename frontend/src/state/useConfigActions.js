@@ -85,20 +85,22 @@ export function useConfigActions({ config, scenes, dispatch, configGeneration })
 
   /**
    * Saves the daylight gate's settings. Not optimistic: the server checks them, and its answer (the new config,
-   * with the gate's state and today's sun) replaces the config. Rejects when it refuses or the sign-in is cancelled.
+   * with the gate's state and today's sun) replaces the config, unless another config from the server arrived while
+   * the request was out (the reducer drops it then: that one is newer, or is this very save's own event). Rejects when it refuses or the sign-in is cancelled.
    */
   const saveDaylight = useCallback(
     async (body) => {
+      const generation = configGeneration;
       savesInFlight.current += 1;
       try {
         const saved = await apiWrite('/api/config/daylight', { body });
-        dispatch({ type: 'config', data: saved });
+        dispatch({ type: 'config', data: saved, generation });
         return saved;
       } finally {
         savesInFlight.current -= 1;
       }
     },
-    [dispatch]
+    [dispatch, configGeneration]
   );
 
   /**

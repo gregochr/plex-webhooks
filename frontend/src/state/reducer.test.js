@@ -273,7 +273,7 @@ describe('reducer daylight refresh ordering', () => {
   it.each([
     ['an SSE config', { type: 'config', data: { v: 2, daylight: newer } }],
     ['a seeded config', { type: 'seed', data: { config: { v: 2, daylight: newer } } }],
-    ['a save answer', { type: 'config', data: { v: 2, daylight: newer } }],
+    ['a save answer', { type: 'config', data: { v: 2, daylight: newer }, generation: 0 }],
   ])('drops a refresh sent before %s arrived, keeping the newer values', (_, arrival) => {
     const sent = start().configGeneration;
     const arrived = reducer(start(), arrival);
@@ -317,5 +317,65 @@ describe('reducer daylight refresh ordering', () => {
 
   it('does not count an applied refresh as a config from the server', () => {
     expect(refresh(start(), newer, 0).configGeneration).toBe(0);
+  });
+});
+
+describe('reducer save answers', () => {
+  const mine = { v: 'mine', daylight: { state: 'on', sun: null } };
+  const theirs = { v: 'theirs', daylight: { state: 'on', sun: { daylightNow: true } } };
+  const start = () => ({ ...initialState, config: { v: 'before' } });
+  const answer = (state, data, generation) => reducer(state, { type: 'config', data, generation });
+
+  it('applies an answer when no config arrived while the save was out, and counts it', () => {
+    const state = start();
+
+    const after = answer(state, mine, state.configGeneration);
+
+    expect(after.config).toBe(mine);
+    expect(after.configGeneration).toBe(1);
+    expect(after.live.config).toBe(true);
+  });
+
+  it('drops an answer when an SSE config arrived while the save was out', () => {
+    const sent = start().configGeneration;
+    const arrived = reducer(start(), { type: 'config', data: theirs });
+
+    const after = answer(arrived, mine, sent);
+
+    expect(after).toBe(arrived);
+    expect(after.config).toBe(theirs);
+    expect(after.configGeneration).toBe(1);
+  });
+
+  it('drops an answer when a seeded config arrived while the save was out', () => {
+    const sent = start().configGeneration;
+    const arrived = reducer(start(), { type: 'seed', data: { config: theirs } });
+
+    expect(answer(arrived, mine, sent).config).toBe(theirs);
+  });
+
+  it('drops an answer that a previous answer overtook, and applies one sent after it', () => {
+    const first = answer(start(), mine, 0);
+
+    expect(answer(first, theirs, 0)).toBe(first);
+    expect(answer(first, theirs, first.configGeneration).config).toBe(theirs);
+  });
+
+  it('always applies an event, which carries no generation', () => {
+    const state = { ...start(), configGeneration: 7 };
+
+    expect(reducer(state, { type: 'config', data: theirs }).config).toBe(theirs);
+  });
+
+  it('clears a pending write when its answer is applied, and keeps it when the answer is dropped', () => {
+    const written = reducer(start(), { type: 'config-local', config: { v: 'local' } });
+    const dropped = answer(
+      reducer(written, { type: 'daylight', daylight: {}, generation: 99, seq: 1 }),
+      mine,
+      99
+    );
+
+    expect(dropped.pendingWrite).toEqual({ v: 'local' });
+    expect(answer(written, mine, 0).pendingWrite).toBeNull();
   });
 });

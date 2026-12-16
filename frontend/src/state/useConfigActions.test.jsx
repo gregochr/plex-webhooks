@@ -127,9 +127,12 @@ describe('useConfigActions refreshing the daylight report', () => {
     await failing.actions.refreshDaylight();
     const empty = setup(vi.fn(() => Promise.resolve(json({}))));
     await empty.actions.refreshDaylight();
+    const nothing = setup(vi.fn(() => Promise.resolve(new Response('', { status: 200 }))));
+    await nothing.actions.refreshDaylight();
 
     expect(failing.dispatch).not.toHaveBeenCalled();
     expect(empty.dispatch).not.toHaveBeenCalled();
+    expect(nothing.dispatch).not.toHaveBeenCalled();
   });
 
   it('fetches nothing while a save is in flight, and the save result is kept', async () => {
@@ -146,7 +149,11 @@ describe('useConfigActions refreshing the daylight report', () => {
     put.resolve(json({ saved: true }));
     await saving;
     expect(dispatch).toHaveBeenCalledOnce();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'config',
+      data: { saved: true },
+      generation: 4,
+    });
   });
 
   it('counts a refused save as finished, so refreshing works again', async () => {

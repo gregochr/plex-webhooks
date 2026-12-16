@@ -64,7 +64,7 @@ npm ci                    # install exactly what the lock says
 npm run dev               # Vite dev server; proxies /api and /plex to localhost:8080 (run spring-boot:run too)
 npm run lint              # ESLint (jsx-a11y; dangerouslySetInnerHTML and innerHTML are errors), 0 warnings
 npm test                  # Vitest + Testing Library
-npm run test:coverage     # the same, with the floor: 90% lines / 85% branches on src/
+npm run test:coverage     # the same, with the floor: 99% lines / 96% branches in every file of src/ (`perFile`)
 npm run format            # Prettier
 npm audit --audit-level=high
 ```
@@ -174,6 +174,7 @@ The rules in full are in `CLAUDE.md` and `AGENTS.md`.
 | Checkstyle size and complexity limits (method length, cyclomatic, NPath, fan-out, parameters, file length, `MissingOverride`) | Live (uplift batch 2, 2 of 5); three main methods were extracted and three test classes split behind shared fixture bases |
 | Checkstyle Javadoc on all public types and methods in `src/main` | Live (uplift batch 2, 3 of 5); about 140 comments written, tests exempt |
 | PIT on pull requests with STRONGER mutators, same scope as the weekly run | Live (uplift batch 2, 4 of 5); about 40 tests added to kill survivors, threshold still 98 |
+| Frontend per-file Vitest floor (99/96) and Stryker (break 83) | Live (uplift batch 2, 5 of 5); Stryker runs weekly, not on every PR (about 40 minutes) |
 | ArchUnit: layers, cycles, coding, wall-clock and test rules | Live (uplift batch 2, 1 of 5); fixing the first run moved classes between packages (see the changelog entry) |
 | SonarCloud | Not yet set up; needs the owner to create the project and `SONAR_TOKEN` |
 
@@ -195,8 +196,14 @@ Each PR in the table updates its row when it merges.
   diff or any error means the full build runs. `--no-renames` stops a rename into `docs/` from hiding deleted code.
 - **Build, Test & Coverage**: `./mvnw clean verify` (which also builds the SPA, see "The frontend"), then on PRs `diff-cover` at 90% of changed lines with a step
   summary. Uploads the JaCoCo and SpotBugs reports. Check names are stable: the auto-merge workflow reads them.
+- **Frontend mutation testing** (`stryker.yml`): Stryker over `frontend/src` with the Vitest runner
+  (`npm run test:mutation`), break threshold 83 in `frontend/stryker.config.json`. The weekly and manual runs are
+  full (about 40 minutes, `--incremental --force`, which also refreshes the result in the Actions cache). A PR that
+  touches `frontend/` runs `--incremental`: it restores the newest cached `reports/stryker-incremental.json` and
+  re-tests only the mutants whose code or tests changed. The cache key hashes the lockfile, `package.json`, the Vitest and Stryker configuration and `src/test/**`,
+  because Stryker cannot see a change in those: when one changes the PR run is a full one.
 - **Frontend, Lint & Test** (job `frontend`): Node 22, `npm ci`, `npm run lint` (0 warnings), `npm run test:coverage`
-  (90% lines / 85% branches), on PRs `diff-cover` at 90% of changed `frontend/src` lines, and
+  (99% lines / 96% branches in every file), on PRs `diff-cover` at 90% of changed `frontend/src` lines, and
   `npm audit --audit-level=high`. lcov `SF:` paths are relative to `frontend/` but diff-cover resolves them against
   the repo root, so the step prefixes `SF:` with `frontend/` and runs from the root (otherwise it silently matches
   nothing). Anything under `frontend/` counts as code for the docs-only detection, even a `.md`.

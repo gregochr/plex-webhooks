@@ -1,0 +1,93 @@
+name: Frontend mutation testing
+
+# Stryker over frontend/src (the Vitest suite). A full run takes about 40 minutes, so only the weekly and manual runs
+# are full. A pull request that touches frontend/ runs Stryker in incremental mode: it reuses the previous result
+# (frontend/reports/stryker-incremental.json, kept in the Actions cache) and re-tests only the mutants whose code or
+# tests changed. The break threshold is in frontend/stryker.config.json; Stryker exits non-zero below it, in both modes.
+
+on:
+  schedule:
+    - cron: '30 6 * * MON'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/stryker.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stryker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stryker:
+    name: Stryker mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: cd frontend && npm ci
+
+      # The weekly run writes a full result under a new key; a PR restores the newest one and updates it. Stryker
+      # does not notice a change outside the mutated files and the test files themselves, so the key carries a hash
+      # of everything else the results depend on (dependencies, Vitest and Stryker configuration, shared test
+      # helpers and setup): when any of them changes there is nothing to restore and the run is a full one.
+      - name: Restore the incremental result
+        uses: actions/cache@v4
+        with:
+          path: frontend/reports/stryker-incremental.json
+          key: >-
+            stryker-incremental-${{ hashFiles('frontend/package-lock.json', 'frontend/package.json',
+            'frontend/vite.config.js', 'frontend/stryker.config.json', 'frontend/src/test/**') }}-${{ github.run_id }}
+          restore-keys: >-
+            stryker-incremental-${{ hashFiles('frontend/package-lock.json', 'frontend/package.json',
+            'frontend/vite.config.js', 'frontend/stryker.config.json', 'frontend/src/test/**') }}-
+
+      - name: Stryker (full)
+        if: github.event_name != 'pull_request'
+        run: cd frontend && npm run test:mutation -- --incremental --force
+
+      - name: Stryker (incremental)
+        if: github.event_name == 'pull_request'
+        run: cd frontend && npm run test:mutation -- --incremental
+
+      - name: Write the score to the summary
+        if: always()
+        run: |
+          {
+            echo "### Frontend mutation testing"
+            echo
+            echo "Full report in the uploaded artifact (reports/mutation/mutation.html)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Stryker report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryker-report
+          path: frontend/reports/mutation/
+          if-no-files-found: ignore
+
+  notify-failure:
+    needs: stryker
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && (needs.stryker.result == 'failure' || needs.stryker.result == 'cancelled') }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: Frontend mutation testing

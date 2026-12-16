@@ -90,6 +90,20 @@ describe('useCineLight', () => {
     expect(result.current.history).toHaveLength(3);
   });
 
+  it('ignores malformed data on the named events too', async () => {
+    const { result } = renderHook(() => useCineLight());
+    await waitFor(() => expect(result.current.nowPlaying).not.toBeNull());
+    const es = FakeEventSource.last;
+
+    act(() => {
+      es.emit('config', 'not json');
+      es.emit('now-playing', 'not json');
+    });
+
+    expect(result.current.config.hueIntegrationEnabled).toBe(true);
+    expect(result.current.nowPlaying).toEqual(NOW);
+  });
+
   it('a media message resets a manual view to auto', async () => {
     const { result } = renderHook(() => useCineLight());
     await waitFor(() => expect(result.current.nowPlaying).not.toBeNull());

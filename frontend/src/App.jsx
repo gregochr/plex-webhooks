@@ -54,8 +54,16 @@ export default function App() {
   const route = useHashRoute();
   const sections = useSections();
   const [showAll, setShowAll] = useState(readShowAllTypes);
-  const { cycleScene, setScene, toggleRule, toggleCell, setHueEnabled, saveDaylight, failed } =
-    useConfigActions(cine);
+  const {
+    cycleScene,
+    setScene,
+    toggleRule,
+    toggleCell,
+    setHueEnabled,
+    saveDaylight,
+    refreshDaylight,
+    failed,
+  } = useConfigActions(cine);
   useStatusSeed(route, cine);
   const refreshSections = sections.refresh;
 
@@ -120,6 +128,7 @@ export default function App() {
         onToggle={toggleCell}
         onIntervalsSaved={refreshSections}
         onSaveDaylight={saveDaylight}
+        onRefreshDaylight={refreshDaylight}
       />
     );
   } else if (route === 'debug') {

@@ -575,6 +575,23 @@ describe('Config', () => {
     expect(screen.getByText('Daylight now')).toBeInTheDocument();
   });
 
+  it('re-reads the daylight report when the page is shown again, and leaves the rest of the config', async () => {
+    const dark = { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } };
+    let answer = { ...config, daylight: dark };
+    await open('#/config', { '/api/config': () => answer });
+    expect(await screen.findByText('Dark now')).toBeInTheDocument();
+    answer = { ...config, scenes: { start: 'x', stop: 'y' }, daylight: daylightOn };
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Movie play' })).toBeChecked();
+    visibility.mockRestore();
+  });
+
   it('waits for the config before showing the daylight settings', async () => {
     await open('#/config', { '/api/config': undefined });
     expect(await screen.findByText('Loading the daylight settings…')).toBeInTheDocument();

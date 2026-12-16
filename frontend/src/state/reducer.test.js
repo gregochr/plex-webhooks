@@ -107,3 +107,20 @@ describe('reducer', () => {
     expect(reducer(initialState, { type: 'nope' })).toBe(initialState);
   });
 });
+
+describe('reducer daylight refresh', () => {
+  it('replaces only the daylight block of the config', () => {
+    const state = { ...initialState, config: { v: 1, daylight: { state: 'off' } } };
+
+    const after = reducer(state, { type: 'daylight', daylight: { state: 'on' } });
+
+    expect(after.config).toEqual({ v: 1, daylight: { state: 'on' } });
+    expect(after.live).toBe(state.live);
+  });
+
+  it('does nothing before the config has loaded', () => {
+    expect(reducer(initialState, { type: 'daylight', daylight: { state: 'on' } })).toBe(
+      initialState
+    );
+  });
+});

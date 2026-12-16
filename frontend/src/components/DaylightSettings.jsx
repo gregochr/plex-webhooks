@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ApiError } from '../api/http';
 import {
@@ -11,6 +11,9 @@ import {
   problemsFor,
   stateText,
 } from '../lib/daylight';
+
+/** How often the report is re-read while the section is shown: the sun moves on, the page may stay open. */
+export const REFRESH_MS = 60000;
 
 const FIELDS = [
   { name: 'latitude', label: 'Latitude', unit: '°', mode: 'decimal' },
@@ -51,7 +54,7 @@ Today.propTypes = { daylight: PropTypes.object };
  * body, returns once it is saved, and rejects with an ApiError otherwise. A 400 that names a field is shown
  * against that field.
  */
-export default function DaylightSettings({ daylight, onSave }) {
+export default function DaylightSettings({ daylight, onSave, onRefresh }) {
   const [edits, setEdits] = useState({});
   const [serverErrors, setServerErrors] = useState({});
   const [message, setMessage] = useState(null);
@@ -59,6 +62,26 @@ export default function DaylightSettings({ daylight, onSave }) {
   // answer could discard.
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  // The report goes stale as the day moves on, so re-read it every minute and when the tab is shown again.
+  // Only the saved values come back; the draft (`edits`) is this component's own state and is never touched.
+  const refresh = useRef(onRefresh);
+  useEffect(() => {
+    refresh.current = onRefresh;
+  }, [onRefresh]);
+  useEffect(() => {
+    const run = () => refresh.current?.();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        run();
+      }
+    };
+    const timer = setInterval(run, REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
   const saved = draftFrom(daylight);
   const draft = { ...saved, ...edits };
   const problems = problemsFor(draft);
@@ -175,4 +198,5 @@ export default function DaylightSettings({ daylight, onSave }) {
 DaylightSettings.propTypes = {
   daylight: PropTypes.object,
   onSave: PropTypes.func.isRequired,
+  onRefresh: PropTypes.func,
 };

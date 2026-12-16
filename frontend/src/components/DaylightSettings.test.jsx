@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/http';
@@ -388,5 +388,112 @@ describe('DaylightSettings', () => {
 
     expect(screen.getByLabelText('Latitude')).toHaveValue('10.5');
     expect(screen.getByText('Gate: On')).toBeInTheDocument();
+  });
+});
+
+describe('DaylightSettings keeps the report fresh', () => {
+  const dark = { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } };
+  const later = {
+    ...daylightOn,
+    sun: {
+      sunrise: '06:31',
+      sunset: '18:08',
+      lightFrom: '07:01',
+      lightUntil: '17:38',
+      daylightNow: true,
+    },
+  };
+
+  const mount = (daylight, onRefresh = vi.fn()) => {
+    const view = render(
+      <DaylightSettings daylight={daylight} onSave={vi.fn()} onRefresh={onRefresh} />
+    );
+    return { onRefresh, ...view };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks for the report once a minute, and not before', () => {
+    vi.useFakeTimers();
+    const { onRefresh } = mount(daylightOn);
+
+    vi.advanceTimersByTime(59999);
+    expect(onRefresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60000);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the report it is given: dark now, then daylight now with new sun times', () => {
+    const { rerender } = mount(dark);
+    expect(screen.getByText('Dark now')).toBeInTheDocument();
+
+    rerender(<DaylightSettings daylight={later} onSave={vi.fn()} onRefresh={vi.fn()} />);
+
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+    expect(screen.getByText(/Sunrise 06:31, sunset 18:08/)).toBeInTheDocument();
+  });
+
+  it('keeps a draft being edited when the report is refreshed', () => {
+    const { rerender } = mount(dark);
+    fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '12.5' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Leave play and resume/ }));
+
+    rerender(<DaylightSettings daylight={later} onSave={vi.fn()} onRefresh={vi.fn()} />);
+
+    expect(screen.getByLabelText('Latitude')).toHaveValue('12.5');
+    expect(screen.getByRole('checkbox', { name: /Leave play and resume/ })).not.toBeChecked();
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+    expect(save()).toBeEnabled();
+  });
+
+  it('asks again when the page becomes visible, but not when it is hidden', () => {
+    const { onRefresh } = mount(daylightOn);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(onRefresh).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+  });
+
+  it('stops the timer and the listener when it unmounts', () => {
+    vi.useFakeTimers();
+    const { onRefresh, unmount } = mount(daylightOn);
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(180000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('calls the latest onRefresh, without restarting the timer', () => {
+    vi.useFakeTimers();
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = mount(daylightOn, first);
+    vi.advanceTimersByTime(30000);
+
+    rerender(<DaylightSettings daylight={daylightOn} onSave={vi.fn()} onRefresh={second} />);
+    vi.advanceTimersByTime(30000);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('copes with no onRefresh', () => {
+    vi.useFakeTimers();
+    render(<DaylightSettings daylight={daylightOn} onSave={vi.fn()} />);
+
+    expect(() => vi.advanceTimersByTime(60000)).not.toThrow();
   });
 });

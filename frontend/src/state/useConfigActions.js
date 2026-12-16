@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { apiWrite } from '../api/http';
+import { useCallback, useRef, useState } from 'react';
+import { apiGet, apiWrite } from '../api/http';
 import { SCENE_KEYS, sceneSlot } from '../lib/scenes';
 import { toggleEvent, toggleGroup } from '../lib/rules';
 
@@ -9,6 +9,8 @@ import { toggleEvent, toggleGroup } from '../lib/rules';
  */
 export function useConfigActions({ config, scenes, dispatch }) {
   const [failed, setFailed] = useState(false);
+  const savesInFlight = useRef(0);
+  const saveEpoch = useRef(0);
 
   const commit = useCallback(
     async (optimistic, path, body) => {
@@ -87,12 +89,40 @@ export function useConfigActions({ config, scenes, dispatch }) {
    */
   const saveDaylight = useCallback(
     async (body) => {
-      const saved = await apiWrite('/api/config/daylight', { body });
-      dispatch({ type: 'config', data: saved });
-      return saved;
+      savesInFlight.current += 1;
+      saveEpoch.current += 1;
+      try {
+        const saved = await apiWrite('/api/config/daylight', { body });
+        dispatch({ type: 'config', data: saved });
+        return saved;
+      } finally {
+        savesInFlight.current -= 1;
+      }
     },
     [dispatch]
   );
+
+  /**
+   * Re-reads the daylight report (state, today's sun, whether it is light now), which goes stale as the day
+   * moves on. Only the `daylight` block is taken. Nothing is fetched while a save is in flight, and a response
+   * that was overtaken by a save (one started since the request began, so one still in flight or already finished) is dropped, so a late answer
+   * can never replace the save's result. A failed fetch changes nothing.
+   */
+  const refreshDaylight = useCallback(async () => {
+    if (savesInFlight.current > 0) {
+      return;
+    }
+    const epoch = saveEpoch.current;
+    let fresh;
+    try {
+      fresh = await apiGet('/api/config');
+    } catch {
+      return;
+    }
+    if (saveEpoch.current === epoch && fresh?.daylight) {
+      dispatch({ type: 'daylight', daylight: fresh.daylight });
+    }
+  }, [dispatch]);
 
   /** Flips a phrase of a media type's rule; the write carries the type's full map. */
   const toggleRule = useCallback(
@@ -105,5 +135,14 @@ export function useConfigActions({ config, scenes, dispatch }) {
     [config, writeMap]
   );
 
-  return { cycleScene, setScene, toggleRule, toggleCell, setHueEnabled, saveDaylight, failed };
+  return {
+    cycleScene,
+    setScene,
+    toggleRule,
+    toggleCell,
+    setHueEnabled,
+    saveDaylight,
+    refreshDaylight,
+    failed,
+  };
 }

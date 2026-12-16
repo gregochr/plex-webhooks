@@ -70,6 +70,11 @@ export function reducer(state, action) {
     case 'dirigera-status':
       return live(state, 'dirigeraStatus', action.data);
     // An optimistic edit of the config, shown before the server confirms (the `config` event then replaces it).
+    // A refresh of the daylight report alone: the rest of the config (maybe mid-edit) is left as it is.
+    case 'daylight':
+      return state.config
+        ? { ...state, config: { ...state.config, daylight: action.daylight } }
+        : state;
     case 'config-local':
       return { ...state, config: action.config };
     // A failed write: restore the previous config, but only if nothing newer (a `config` event) replaced ours.

@@ -63,3 +63,108 @@ describe('useConfigActions without a config', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe('useConfigActions refreshing the daylight report', () => {
+  const json = (data) => new Response(JSON.stringify(data), { status: 200 });
+  const fresh = { daylight: { state: 'on', sun: { daylightNow: false } } };
+  const setup = (fetchSpy) => {
+    vi.stubGlobal('fetch', fetchSpy);
+    const dispatch = vi.fn();
+    const { result } = renderHook(() =>
+      useConfigActions({ config: { v: 1 }, scenes: null, dispatch })
+    );
+    return { dispatch, actions: result.current };
+  };
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  it('puts only the daylight block into the config', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(json({ ...fresh, other: 1 })));
+    const { dispatch, actions } = setup(fetchSpy);
+
+    await actions.refreshDaylight();
+
+    expect(fetchSpy).toHaveBeenCalledWith('/api/config', expect.anything());
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'daylight', daylight: fresh.daylight });
+  });
+
+  it('changes nothing when the fetch fails or has no daylight block', async () => {
+    const failing = setup(vi.fn(() => Promise.resolve(new Response('', { status: 500 }))));
+    await failing.actions.refreshDaylight();
+    const empty = setup(vi.fn(() => Promise.resolve(json({}))));
+    await empty.actions.refreshDaylight();
+
+    expect(failing.dispatch).not.toHaveBeenCalled();
+    expect(empty.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('fetches nothing while a save is in flight, and the save result is kept', async () => {
+    const put = deferred();
+    const fetchSpy = vi.fn((url) =>
+      url === '/api/config/daylight' ? put.promise : Promise.resolve(json(fresh))
+    );
+    const { dispatch, actions } = setup(fetchSpy);
+
+    const saving = actions.saveDaylight({ enabled: true });
+    await actions.refreshDaylight();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    put.resolve(json({ saved: true }));
+    await saving;
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
+  });
+
+  it('drops an answer that a save started after the request overtook', async () => {
+    const get = deferred();
+    const put = deferred();
+    const fetchSpy = vi.fn((url) => (url === '/api/config' ? get.promise : put.promise));
+    const { dispatch, actions } = setup(fetchSpy);
+
+    const refreshing = actions.refreshDaylight();
+    const saving = actions.saveDaylight({ enabled: true });
+    get.resolve(json(fresh));
+    await refreshing;
+    put.resolve(json({ saved: true }));
+    await saving;
+
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
+  });
+
+  it('drops an answer when a save started and finished while it was on the way', async () => {
+    const get = deferred();
+    const fetchSpy = vi.fn((url) =>
+      url === '/api/config' ? get.promise : Promise.resolve(json({ saved: true }))
+    );
+    const { dispatch, actions } = setup(fetchSpy);
+
+    const refreshing = actions.refreshDaylight();
+    await actions.saveDaylight({ enabled: true });
+    get.resolve(json(fresh));
+    await refreshing;
+
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
+  });
+
+  it('counts a refused save as finished, so refreshing works again', async () => {
+    const fetchSpy = vi.fn((url) =>
+      url === '/api/config/daylight'
+        ? Promise.resolve(new Response('', { status: 400 }))
+        : Promise.resolve(json(fresh))
+    );
+    const { dispatch, actions } = setup(fetchSpy);
+
+    await expect(actions.saveDaylight({ enabled: true })).rejects.toBeDefined();
+    await actions.refreshDaylight();
+
+    expect(dispatch).toHaveBeenCalledWith({ type: 'daylight', daylight: fresh.daylight });
+  });
+});

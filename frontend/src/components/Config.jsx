@@ -181,7 +181,14 @@ Credentials.propTypes = { items: PropTypes.array.isRequired };
  * Config: the per-event matrix, the intervals (whole seconds), the daylight gate and the credentials
  * (Set / Not set).
  */
-export default function Config({ config, sections, onToggle, onIntervalsSaved, onSaveDaylight }) {
+export default function Config({
+  config,
+  sections,
+  onToggle,
+  onIntervalsSaved,
+  onSaveDaylight,
+  onRefreshDaylight,
+}) {
   const items = (sections?.sections ?? []).flatMap((section) => section.items ?? []);
   const intervals = items.filter((item) => item.writable && !item.secret);
   const credentials = items.filter((item) => item.secret);
@@ -208,7 +215,11 @@ export default function Config({ config, sections, onToggle, onIntervalsSaved, o
           )}
           <h3 className="section-title">Daylight</h3>
           {config ? (
-            <DaylightSettings daylight={config.daylight} onSave={onSaveDaylight} />
+            <DaylightSettings
+              daylight={config.daylight}
+              onSave={onSaveDaylight}
+              onRefresh={onRefreshDaylight}
+            />
           ) : (
             <p className="rail-empty">Loading the daylight settings…</p>
           )}
@@ -226,4 +237,5 @@ Config.propTypes = {
   onToggle: PropTypes.func.isRequired,
   onIntervalsSaved: PropTypes.func.isRequired,
   onSaveDaylight: PropTypes.func.isRequired,
+  onRefreshDaylight: PropTypes.func,
 };

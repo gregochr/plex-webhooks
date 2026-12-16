@@ -1,0 +1,3 @@
+### Build — Checkstyle size and complexity limits fail the build
+
+Checkstyle now also enforces home-control's limits: methods up to 60 lines, cyclomatic complexity 12, NPath 200, class fan-out 25, 7 parameters, files up to 500 lines, and `@Override` where a method overrides. Three methods were split into smaller ones without changing what they do (`NowPlaying.apply`, `PlaybackDatabaseLifecycle`'s run, `SseClient.getBrowserInfo`), and the three oversized test classes (`PlaybackLightsTest`, `PlaybackServiceTest`, `SettingsMirrorTest`) were split by topic behind a shared fixture class each, with every test kept. Nothing changes for someone running CineLight.

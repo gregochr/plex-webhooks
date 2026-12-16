@@ -16,33 +16,41 @@ public record SseClient(
             return "Unknown";
         }
 
-        String browser = "Unknown";
-        String os = "Unknown";
+        return "%s on %s".formatted(browser(userAgent), os(userAgent));
+    }
 
-        // Detect browser
+    private static String browser(String userAgent) {
         if (userAgent.contains("Edg/")) {
-            browser = "Edge";
-        } else if (userAgent.contains("Chrome/")) {
-            browser = "Chrome";
-        } else if (userAgent.contains("Safari/") && !userAgent.contains("Chrome")) {
-            browser = "Safari";
-        } else if (userAgent.contains("Firefox/")) {
-            browser = "Firefox";
+            return "Edge";
         }
+        if (userAgent.contains("Chrome/")) {
+            return "Chrome";
+        }
+        if (userAgent.contains("Safari/") && !userAgent.contains("Chrome")) {
+            return "Safari";
+        }
+        if (userAgent.contains("Firefox/")) {
+            return "Firefox";
+        }
+        return "Unknown";
+    }
 
-        // Detect OS
+    private static String os(String userAgent) {
         if (userAgent.contains("Windows")) {
-            os = "Windows";
-        } else if (userAgent.contains("iPhone") || userAgent.contains("iPad")) {
-            os = "iOS";
-        } else if (userAgent.contains("Mac OS X")) {
-            os = "macOS";
-        } else if (userAgent.contains("Android")) {
-            os = "Android";
-        } else if (userAgent.contains("Linux")) {
-            os = "Linux";
+            return "Windows";
         }
-
-        return "%s on %s".formatted(browser, os);
+        if (userAgent.contains("iPhone") || userAgent.contains("iPad")) {
+            return "iOS";
+        }
+        if (userAgent.contains("Mac OS X")) {
+            return "macOS";
+        }
+        if (userAgent.contains("Android")) {
+            return "Android";
+        }
+        if (userAgent.contains("Linux")) {
+            return "Linux";
+        }
+        return "Unknown";
     }
 }

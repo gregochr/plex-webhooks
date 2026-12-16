@@ -77,8 +77,7 @@ public record NowPlaying(
      * @param plexEvent the recognised event the command carried, or null
      */
     public NowPlaying apply(PlaybackEvent event, PlexEvent plexEvent) {
-        if (plexEvent == null || event.outcome() == PlexOutcome.Kind.IGNORED_UNSUPPORTED
-                || event.outcome() == PlexOutcome.Kind.IGNORED_UNKNOWN_TYPE) {
+        if (plexEvent == null || isIgnored(event.outcome())) {
             return this;
         }
         String scene = event.outcome() == PlexOutcome.Kind.SCENE_APPLIED ? event.sceneId() : sceneId;
@@ -86,13 +85,26 @@ public record NowPlaying(
             return new NowPlaying(state, since, mediaType, title, grandparentTitle, parentIndex, index, year,
                     player, scene);
         }
-        State next = switch (plexEvent) {
+        State next = stateAfter(plexEvent);
+        String entered = enteredAt(next, event);
+        return new NowPlaying(next, entered, event.mediaType(), event.title(), event.grandparentTitle(),
+                event.parentIndex(), event.index(), event.year(), event.player(), scene);
+    }
+
+    private static boolean isIgnored(PlexOutcome.Kind outcome) {
+        return outcome == PlexOutcome.Kind.IGNORED_UNSUPPORTED || outcome == PlexOutcome.Kind.IGNORED_UNKNOWN_TYPE;
+    }
+
+    private static State stateAfter(PlexEvent plexEvent) {
+        return switch (plexEvent) {
             case PLAY, RESUME -> State.PLAYING;
             case PAUSE -> State.PAUSED;
             case STOP, SCROBBLE -> State.STOPPED;
         };
-        String entered = next != state || !Objects.equals(title, event.title()) ? event.timestamp() : since;
-        return new NowPlaying(next, entered, event.mediaType(), event.title(), event.grandparentTitle(),
-                event.parentIndex(), event.index(), event.year(), event.player(), scene);
+    }
+
+    /** When the state was entered: now when the state changes or a different title starts, else as before. */
+    private String enteredAt(State next, PlaybackEvent event) {
+        return next != state || !Objects.equals(title, event.title()) ? event.timestamp() : since;
     }
 }

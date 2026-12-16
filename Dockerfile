@@ -50,4 +50,6 @@ ARG GIT_COMMIT_SHA=
 ENV APP_VERSION=${APP_VERSION}
 ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# Compact object headers (JEP 519): smaller object headers, so a smaller heap. In the ENTRYPOINT so the image carries it
+# wherever it runs. There is no AppCDS or AOT cache here; one would have to be created with the same flag.
+ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-jar", "/app/app.jar"]

@@ -227,7 +227,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading</argLine>
+                    <argLine>@{argLine} -XX:+UseCompactObjectHeaders -XX:+EnableDynamicAgentLoading</argLine>
                     <systemPropertyVariables>
                         <pact_do_not_track>true</pact_do_not_track>
                         <pact.writer.overwrite>true</pact.writer.overwrite>
@@ -407,6 +407,10 @@
                         <outputFormat>XML</outputFormat>
                     </outputFormats>
                     <timestampedReports>false</timestampedReports>
+                    <!-- The mutation JVMs run with the production flag too (the Dockerfile's ENTRYPOINT). -->
+                    <jvmArgs>
+                        <jvmArg>-XX:+UseCompactObjectHeaders</jvmArg>
+                    </jvmArgs>
                     <excludedClasses>
                         <param>gregochr.Main</param>
                         <!-- Only the embedded-Postgres tests cover these, and those are excluded from PIT below. -->

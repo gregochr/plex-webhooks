@@ -1,6 +1,7 @@
 #!/bin/bash
 # ============================================================================
-# Prove the Docker image does not contain src/main/resources/application.properties or .env.
+# Prove the Docker image does not contain src/main/resources/application.properties or .env, and that its JVM starts with
+# compact object headers.
 #
 # WHY THIS EXISTS
 #
@@ -88,6 +89,16 @@ fi
 '
 if ! docker run --rm --entrypoint sh "$IMAGE" -c "$INSPECT" sh "$MARKER"; then
     fail "the runtime image carries application.properties or its marker"
+fi
+
+# The production JVM runs with compact object headers (JEP 519). The flag is in the ENTRYPOINT, and this JVM accepts it and
+# reports it on.
+if ! docker inspect --format '{{json .Config.Entrypoint}}' "$IMAGE" | grep -q -- '-XX:+UseCompactObjectHeaders'; then
+    fail "the image's ENTRYPOINT does not carry -XX:+UseCompactObjectHeaders"
+fi
+if ! docker run --rm --entrypoint java "$IMAGE" -XX:+UseCompactObjectHeaders -XX:+PrintFlagsFinal -version 2>&1 \
+        | grep -Eq 'UseCompactObjectHeaders.*= true'; then
+    fail "the image's JVM does not run with compact object headers"
 fi
 
 if [[ "$FAILURES" -gt 0 ]]; then

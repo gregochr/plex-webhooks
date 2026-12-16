@@ -592,6 +592,36 @@ describe('Config', () => {
     visibility.mockRestore();
   });
 
+  it('rolls a cancelled sign-in back over a daylight refresh, keeping the new report', async () => {
+    const dark = { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } };
+    let answer = { ...config, daylight: dark };
+    const { user } = await open('#/config', {
+      '/api/config': () => answer,
+      '/api/config/plex-commands/movie': new Response('', { status: 401 }),
+    });
+    expect(await screen.findByText('Dark now')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Movie play' }));
+    expect(screen.getByRole('checkbox', { name: 'Movie play' })).not.toBeChecked();
+    await screen.findByRole('dialog', { name: /sign in/i });
+    answer = { ...config, daylight: daylightOn };
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+
+    await user.click(
+      within(screen.getByRole('dialog', { name: /sign in/i })).getByRole('button', {
+        name: 'Cancel',
+      })
+    );
+
+    expect(await screen.findByText('That change was not saved.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Movie play' })).toBeChecked();
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+    visibility.mockRestore();
+  });
+
   it('waits for the config before showing the daylight settings', async () => {
     await open('#/config', { '/api/config': undefined });
     expect(await screen.findByText('Loading the daylight settings…')).toBeInTheDocument();

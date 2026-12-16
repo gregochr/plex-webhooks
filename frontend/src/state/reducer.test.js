@@ -91,16 +91,97 @@ describe('reducer', () => {
 
   it('does not roll back over a newer config that arrived meanwhile', () => {
     const optimistic = { v: 'local' };
-    const newer = reducer(
-      { ...initialState, config: optimistic },
-      { type: 'config', data: { v: 'other dashboard' } }
+    const written = reducer(
+      { ...initialState, config: { v: 'server' } },
+      { type: 'config-local', config: optimistic }
     );
+    const newer = reducer(written, { type: 'config', data: { v: 'other dashboard' } });
     const after = reducer(newer, {
       type: 'config-rollback',
       optimistic,
       previous: { v: 'server' },
     });
     expect(after.config).toEqual({ v: 'other dashboard' });
+  });
+
+  describe('a rollback after a daylight refresh', () => {
+    const previous = { v: 'server', daylight: { state: 'on', sun: { daylightNow: false } } };
+    const optimistic = { v: 'local', daylight: previous.daylight };
+    const fresh = { state: 'on', sun: { daylightNow: true } };
+    const pending = () =>
+      reducer({ ...initialState, config: previous }, { type: 'config-local', config: optimistic });
+
+    it('restores the matrix and keeps the refreshed daylight block', () => {
+      const refreshed = reducer(pending(), { type: 'daylight', daylight: fresh });
+      expect(refreshed.config.v).toBe('local');
+
+      const after = reducer(refreshed, { type: 'config-rollback', optimistic, previous });
+
+      expect(after.config).toEqual({ v: 'server', daylight: fresh });
+    });
+
+    it('may follow several refreshes', () => {
+      let state = pending();
+      state = reducer(state, { type: 'daylight', daylight: { state: 'on', sun: null } });
+      state = reducer(state, { type: 'daylight', daylight: fresh });
+
+      expect(reducer(state, { type: 'config-rollback', optimistic, previous }).config).toEqual({
+        v: 'server',
+        daylight: fresh,
+      });
+    });
+
+    it('is blocked by a real config that arrived after the refresh', () => {
+      const refreshed = reducer(pending(), { type: 'daylight', daylight: fresh });
+      const server = { v: 'other dashboard', daylight: fresh };
+      const newer = reducer(refreshed, { type: 'config', data: server });
+
+      expect(reducer(newer, { type: 'config-rollback', optimistic, previous })).toBe(newer);
+      expect(newer.config).toBe(server);
+    });
+
+    it('is blocked by a seeded config, but not by a seed of something else', () => {
+      const server = { v: 'seeded' };
+      const seeded = reducer(pending(), { type: 'seed', data: { config: server } });
+      expect(reducer(seeded, { type: 'config-rollback', optimistic, previous }).config).toBe(
+        server
+      );
+
+      const other = reducer(pending(), { type: 'seed', data: { scenes: [] } });
+      expect(reducer(other, { type: 'config-rollback', optimistic, previous }).config).toEqual(
+        previous
+      );
+    });
+
+    it('is blocked by a later write, and the later write can still roll back to the earlier one', () => {
+      const second = { v: 'second', daylight: previous.daylight };
+      const both = reducer(pending(), { type: 'config-local', config: second });
+
+      expect(reducer(both, { type: 'config-rollback', optimistic, previous })).toBe(both);
+      expect(
+        reducer(both, { type: 'config-rollback', optimistic: second, previous: optimistic }).config
+      ).toEqual(optimistic);
+    });
+
+    it('rolls back only once', () => {
+      const once = reducer(pending(), { type: 'config-rollback', optimistic, previous });
+
+      expect(reducer(once, { type: 'config-rollback', optimistic, previous })).toBe(once);
+      expect(once.pendingWrite).toBeNull();
+    });
+
+    it('restores the previous config as it was when there is no daylight block to keep', () => {
+      const bare = { v: 'server' };
+      const local = reducer(
+        { ...initialState, config: bare },
+        { type: 'config-local', config: { v: 'local' } }
+      );
+
+      expect(
+        reducer(local, { type: 'config-rollback', optimistic: local.pendingWrite, previous: bare })
+          .config
+      ).toBe(bare);
+    });
   });
 
   it('returns the same state for an unknown action', () => {

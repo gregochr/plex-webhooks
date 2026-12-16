@@ -31,7 +31,9 @@ export default defineConfig({
       // lcov feeds the CI changed-lines check (diff-cover).
       reporter: ['text-summary', 'json-summary', 'lcov'],
       reportOnFailure: true,
-      thresholds: { lines: 90, branches: 85 },
+      // Per file, not global: no single file may hide behind the others. Just under the measured floor
+      // (every file is at 100% lines and at least 96.5% branches).
+      thresholds: { perFile: true, lines: 99, branches: 96 },
     },
   },
 });

@@ -22,3 +22,5 @@ src/test/resources/application.properties
 # React frontend (built by Maven into target/classes/static)
 frontend/node_modules/
 frontend/coverage/
+frontend/.stryker-tmp/
+frontend/reports/

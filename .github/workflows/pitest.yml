@@ -35,7 +35,8 @@ jobs:
         id: pitest
         run: |
           set -o pipefail
-          ./mvnw -Ppit test-compile pitest:mutationCoverage -Dfrontend.skip=true --batch-mode --no-transfer-progress 2>&1 \
+          ./mvnw -Ppit test-compile pitest:mutationCoverage -Dfrontend.skip=true --batch-mode \
+            --no-transfer-progress 2>&1 \
             | tee pitest-output.log
           MUTATIONS=$(grep -oE 'Generated [0-9]+ mutations Killed [0-9]+ \([0-9]+%\)' pitest-output.log \
             | tail -1 || true)

@@ -10,6 +10,11 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - dependencies
+    ignore:
+      # The embedded PostgreSQL the database tests run on must stay on production's major version (utils-pg is 16.13).
+      # Take 16.x patch releases only; revisit when utils-pg itself moves to a newer major.
+      - dependency-name: "io.zonky.test.postgres:embedded-postgres-binaries-bom"
+        versions: [">=17"]
     groups:
       # Keep Spring Boot deps together — they must be upgraded as a unit
       spring-boot:

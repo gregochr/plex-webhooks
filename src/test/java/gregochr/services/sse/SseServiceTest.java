@@ -40,8 +40,8 @@ public class SseServiceTest {
     private static final String CHROME_MAC =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36";
     private static final String IP = "192.168.1.100";
-    private static final String CONNECTED = "event:connected\ndata:{}\n\n";
-    private static final String HEARTBEAT = "event:heartbeat\ndata:{}\n\n";
+    private static final String CONNECTED = "event:connected\ndata: {}\n\n";
+    private static final String HEARTBEAT = "event:heartbeat\ndata: {}\n\n";
 
     private final List<RecordingSseEmitter> emitters = new ArrayList<>();
     private final List<Long> requestedTimeouts = new ArrayList<>();
@@ -227,7 +227,7 @@ public class SseServiceTest {
 
         service.broadcast(playEvent());
 
-        assertEquals(List.of(CONNECTED, "event:message\ndata:{\"id\":7,\"timestamp\":\"2024-03-15T12:00:00Z\","
+        assertEquals(List.of(CONNECTED, "event:message\ndata: {\"id\":7,\"timestamp\":\"2024-03-15T12:00:00Z\","
                 + "\"event\":\"media.play\",\"mediaType\":\"movie\",\"title\":\"Test Movie\","
                 + "\"grandparentTitle\":null,\"parentIndex\":null,\"index\":null,\"year\":1997,"
                 + "\"player\":\"Living Room\",\"outcome\":\"SCENE_APPLIED\",\"sceneId\":\"scene-1\","
@@ -244,7 +244,7 @@ public class SseServiceTest {
 
         service.broadcastNowPlaying(nowPlaying);
 
-        assertEquals(List.of(CONNECTED, "event:now-playing\ndata:{\"state\":\"Paused\","
+        assertEquals(List.of(CONNECTED, "event:now-playing\ndata: {\"state\":\"Paused\","
                 + "\"since\":\"2024-03-15T12:00:00Z\",\"mediaType\":\"episode\",\"title\":\"Pilot\","
                 + "\"grandparentTitle\":\"Slow Horses\",\"parentIndex\":4,\"index\":2,\"year\":2025,"
                 + "\"player\":\"TV\",\"sceneId\":\"scene-2\"}\n\n"), emitter.sent());
@@ -257,7 +257,7 @@ public class SseServiceTest {
 
         service.broadcastConfig(Map.of("hueIntegrationEnabled", true));
 
-        assertEquals(List.of(CONNECTED, "event:config\ndata:{\"hueIntegrationEnabled\":true}\n\n"), emitter.sent());
+        assertEquals(List.of(CONNECTED, "event:config\ndata: {\"hueIntegrationEnabled\":true}\n\n"), emitter.sent());
     }
 
     @DisplayName("broadcastHueStatus sends a hue-status event")
@@ -267,7 +267,7 @@ public class SseServiceTest {
 
         service.broadcastHueStatus(Map.of("connected", true));
 
-        assertEquals(List.of(CONNECTED, "event:hue-status\ndata:{\"connected\":true}\n\n"), emitter.sent());
+        assertEquals(List.of(CONNECTED, "event:hue-status\ndata: {\"connected\":true}\n\n"), emitter.sent());
     }
 
     @DisplayName("broadcastDirigeraStatus sends a dirigera-status event")
@@ -277,7 +277,7 @@ public class SseServiceTest {
 
         service.broadcastDirigeraStatus(Map.of("reachable", false));
 
-        assertEquals(List.of(CONNECTED, "event:dirigera-status\ndata:{\"reachable\":false}\n\n"), emitter.sent());
+        assertEquals(List.of(CONNECTED, "event:dirigera-status\ndata: {\"reachable\":false}\n\n"), emitter.sent());
     }
 
     @DisplayName("A broadcast reaches every connected client")
@@ -288,7 +288,7 @@ public class SseServiceTest {
 
         service.broadcastConfig(Map.of("hueIntegrationEnabled", false));
 
-        String expected = "event:config\ndata:{\"hueIntegrationEnabled\":false}\n\n";
+        String expected = "event:config\ndata: {\"hueIntegrationEnabled\":false}\n\n";
         assertEquals(List.of(CONNECTED, expected), first.sent());
         assertEquals(List.of(CONNECTED, expected), second.sent());
     }
@@ -311,7 +311,7 @@ public class SseServiceTest {
         service.broadcastConfig(Map.of("hueIntegrationEnabled", true));
 
         assertNull(service.getClient("client-1"));
-        assertEquals(List.of(CONNECTED, "event:config\ndata:{\"hueIntegrationEnabled\":true}\n\n"),
+        assertEquals(List.of(CONNECTED, "event:config\ndata: {\"hueIntegrationEnabled\":true}\n\n"),
                 healthy.sent());
     }
 

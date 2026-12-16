@@ -1,6 +1,6 @@
 # AGENTS.md
 
-CineLight: a single-module Spring Boot 4.1 / Java 25 app that turns Plex webhook events into Philips Hue (and IKEA
+CineLight: a single-module Spring Boot 4.2 / Java 25 app that turns Plex webhook events into Philips Hue (and IKEA
 DIRIGERA) lighting changes. `CLAUDE.md` is the project guide; `docs/engineering/test-standards.md` holds the test
 rules.
 

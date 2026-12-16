@@ -1,7 +1,7 @@
 # CLAUDE.md — CineLight (plex-webhooks)
 
 CineLight turns Plex media-server webhook events into Philips Hue (and IKEA DIRIGERA) lighting changes: a movie
-starts, the lights go down. Java 25, Spring Boot 4.1.2 (Framework 7, Jackson 3), Maven (`./mvnw`), React (Vite)
+starts, the lights go down. Java 25, Spring Boot 4.2.0 (Framework 7, Jackson 3), Maven (`./mvnw`), React (Vite)
 dashboard in `frontend/`, Spring Security 7 (stateless HTTP Basic), Server-Sent Events.
 
 ## ⚠️ Keep this file small

@@ -16,6 +16,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -186,9 +187,11 @@ class DaylightSettingsTest {
     @Test
     void otherUpdatesAreIgnored() {
         DaylightSettings settings = new DaylightSettings("true", "12.5", "-34.25", "", "");
+        DaylightSettings.Snapshot before = settings.snapshot();
         try (LogCapture log = new LogCapture(DaylightSettings.class)) {
             update(settings, "hue.group", "rooms/lounge");
 
+            assertSame(before, settings.snapshot());
             assertTrue(settings.active().isPresent());
             assertTrue(log.warnings().isEmpty());
         }

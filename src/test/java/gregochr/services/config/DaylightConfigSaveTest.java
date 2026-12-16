@@ -1,17 +1,13 @@
 package gregochr.services.config;
 
-import gregochr.commands.PlexCommandConfig;
-import gregochr.commands.PlexMediaType;
-import gregochr.commands.PlexMediaTypeConfig;
 import gregochr.controllers.ConfigController;
 import gregochr.lights.DaylightGate;
 import gregochr.lights.DaylightSettings;
-import gregochr.lights.LightingSettings;
-import gregochr.lights.SunTimes;
 import gregochr.services.config.view.ClientConfig;
-import gregochr.services.config.view.ClientConfigService;
 import gregochr.services.config.view.ConfigurationViewService;
 import gregochr.services.sse.SseService;
+import gregochr.support.ClientConfigServices;
+import gregochr.support.FixedDaySunTimes;
 import gregochr.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,11 +27,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,19 +51,6 @@ public class DaylightConfigSaveTest {
     private static final String GOOD_BODY = "{\"enabled\":true,\"latitude\":\"10.5\",\"longitude\":\"-20.5\","
             + "\"offsetMinutes\":\"30\",\"zone\":\"Asia/Tokyo\"}";
 
-    /** Sunrise 06:30 and sunset 18:10 local, every day. */
-    private static final class FixedDay implements SunTimes {
-        @Override
-        public LocalDateTime sunrise(double latitude, double longitude, LocalDate date, ZoneId zone) {
-            return date.atTime(6, 30);
-        }
-
-        @Override
-        public LocalDateTime sunset(double latitude, double longitude, LocalDate date, ZoneId zone) {
-            return date.atTime(18, 10);
-        }
-    }
-
     private MockMvc mockMvc;
     private Path file;
     private String original;
@@ -91,17 +70,14 @@ public class DaylightConfigSaveTest {
         MutableClock clock = new MutableClock();
         // 12:00 in Tokyo: 03:00Z.
         clock.set(Instant.parse("2024-03-15T03:00:00Z"));
-        gate = new DaylightGate(settings, new FixedDay(), clock);
+        gate = new DaylightGate(settings, new FixedDaySunTimes(), clock);
         ApplicationEventPublisher publisher = event -> settings.onPropertiesUpdated((PropertiesUpdatedEvent) event);
         ConfigurationViewService viewService = new ConfigurationViewService(repository,
                 new ConfigurationViewFormatter(), publisher);
         ConfigService configService = new ConfigService();
-        PlexCommandConfig plexCommandConfig = new PlexCommandConfig(Map.of(PlexMediaType.MOVIE,
-                new PlexMediaTypeConfig(false, false, false, false, false)));
         sseService = mock(SseService.class);
         mockMvc = MockMvcBuilders.standaloneSetup(new ConfigController(configService, sseService, viewService,
-                new ClientConfigService(configService, new LightingSettings("rooms/lounge", "a", "b"),
-                        plexCommandConfig, gate))).build();
+                ClientConfigServices.over(configService, gate))).build();
     }
 
     private String lines() throws IOException {

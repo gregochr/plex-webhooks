@@ -622,6 +622,38 @@ describe('Config', () => {
     visibility.mockRestore();
   });
 
+  it('drops a refresh that an SSE config overtook, keeping the newer daylight block', async () => {
+    const dark = { ...daylightOn, sun: { ...daylightOn.sun, daylightNow: false } };
+    const { fetchStub } = await open('#/config', { '/api/config': { ...config, daylight: dark } });
+    expect(await screen.findByText('Dark now')).toBeInTheDocument();
+    let release;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url, init) =>
+        url === '/api/config'
+          ? new Promise((resolve) => {
+              release = () => resolve(Response.json({ ...config, daylight: dark }));
+            })
+          : fetchStub(url, init)
+      )
+    );
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(release).toBeDefined());
+
+    act(() => {
+      FakeEventSource.last.emit('config', { ...config, daylight: daylightOn });
+    });
+    expect(await screen.findByText('Daylight now')).toBeInTheDocument();
+    await act(async () => release());
+
+    expect(screen.getByText('Daylight now')).toBeInTheDocument();
+    expect(screen.queryByText('Dark now')).not.toBeInTheDocument();
+    visibility.mockRestore();
+  });
+
   it('waits for the config before showing the daylight settings', async () => {
     await open('#/config', { '/api/config': undefined });
     expect(await screen.findByText('Loading the daylight settings…')).toBeInTheDocument();

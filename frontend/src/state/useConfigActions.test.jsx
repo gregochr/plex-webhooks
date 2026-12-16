@@ -67,13 +67,20 @@ describe('useConfigActions without a config', () => {
 describe('useConfigActions refreshing the daylight report', () => {
   const json = (data) => new Response(JSON.stringify(data), { status: 200 });
   const fresh = { daylight: { state: 'on', sun: { daylightNow: false } } };
-  const setup = (fetchSpy) => {
+  const setup = (fetchSpy, configGeneration = 4) => {
     vi.stubGlobal('fetch', fetchSpy);
     const dispatch = vi.fn();
-    const { result } = renderHook(() =>
-      useConfigActions({ config: { v: 1 }, scenes: null, dispatch })
+    const hook = renderHook(
+      (generation) =>
+        useConfigActions({
+          config: { v: 1 },
+          scenes: null,
+          dispatch,
+          configGeneration: generation,
+        }),
+      { initialProps: configGeneration }
     );
-    return { dispatch, actions: result.current };
+    return { dispatch, hook, actions: hook.result.current };
   };
   const deferred = () => {
     let resolve;
@@ -83,15 +90,36 @@ describe('useConfigActions refreshing the daylight report', () => {
     return { promise, resolve };
   };
 
-  it('puts only the daylight block into the config', async () => {
+  it('sends only the daylight block, with the generation it was sent at and a sequence number', async () => {
     const fetchSpy = vi.fn(() => Promise.resolve(json({ ...fresh, other: 1 })));
     const { dispatch, actions } = setup(fetchSpy);
 
     await actions.refreshDaylight();
+    await actions.refreshDaylight();
 
     expect(fetchSpy).toHaveBeenCalledWith('/api/config', expect.anything());
-    expect(dispatch).toHaveBeenCalledOnce();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'daylight', daylight: fresh.daylight });
+    expect(dispatch).toHaveBeenNthCalledWith(1, {
+      type: 'daylight',
+      daylight: fresh.daylight,
+      generation: 4,
+      seq: 1,
+    });
+    expect(dispatch).toHaveBeenNthCalledWith(2, {
+      type: 'daylight',
+      daylight: fresh.daylight,
+      generation: 4,
+      seq: 2,
+    });
+  });
+
+  it('uses the generation current when the request leaves, not an earlier one', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(json(fresh)));
+    const { dispatch, hook } = setup(fetchSpy, 4);
+
+    hook.rerender(9);
+    await hook.result.current.refreshDaylight();
+
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ generation: 9 }));
   });
 
   it('changes nothing when the fetch fails or has no daylight block', async () => {
@@ -121,39 +149,6 @@ describe('useConfigActions refreshing the daylight report', () => {
     expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
   });
 
-  it('drops an answer that a save started after the request overtook', async () => {
-    const get = deferred();
-    const put = deferred();
-    const fetchSpy = vi.fn((url) => (url === '/api/config' ? get.promise : put.promise));
-    const { dispatch, actions } = setup(fetchSpy);
-
-    const refreshing = actions.refreshDaylight();
-    const saving = actions.saveDaylight({ enabled: true });
-    get.resolve(json(fresh));
-    await refreshing;
-    put.resolve(json({ saved: true }));
-    await saving;
-
-    expect(dispatch).toHaveBeenCalledOnce();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
-  });
-
-  it('drops an answer when a save started and finished while it was on the way', async () => {
-    const get = deferred();
-    const fetchSpy = vi.fn((url) =>
-      url === '/api/config' ? get.promise : Promise.resolve(json({ saved: true }))
-    );
-    const { dispatch, actions } = setup(fetchSpy);
-
-    const refreshing = actions.refreshDaylight();
-    await actions.saveDaylight({ enabled: true });
-    get.resolve(json(fresh));
-    await refreshing;
-
-    expect(dispatch).toHaveBeenCalledOnce();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'config', data: { saved: true } });
-  });
-
   it('counts a refused save as finished, so refreshing works again', async () => {
     const fetchSpy = vi.fn((url) =>
       url === '/api/config/daylight'
@@ -165,6 +160,8 @@ describe('useConfigActions refreshing the daylight report', () => {
     await expect(actions.saveDaylight({ enabled: true })).rejects.toBeDefined();
     await actions.refreshDaylight();
 
-    expect(dispatch).toHaveBeenCalledWith({ type: 'daylight', daylight: fresh.daylight });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'daylight', daylight: fresh.daylight })
+    );
   });
 });

@@ -9,6 +9,12 @@ export const initialState = {
   // The optimistic config of the latest write that has not been confirmed, refused or superseded; a rollback is
   // allowed only for it. A token held apart from `config`, so a report-only refresh cannot make a rollback fail.
   pendingWrite: null,
+  // How many configs the server has sent (an SSE `config`, a seeded config, a save's answer). A report fetched
+  // on its own is applied only if no config arrived since the request left, so an older answer can never replace
+  // a newer one, whatever order they land in. `daylightSeq` is the latest such report applied, so two of them
+  // landing out of order keep the later request's.
+  configGeneration: 0,
+  daylightSeq: 0,
   hueStatus: null,
   dirigeraStatus: null,
   // 'connecting' until the first open, then 'live' or 'reconnecting'.
@@ -54,6 +60,7 @@ export function reducer(state, action) {
         ...fresh,
         // A config the server sent is newer than any write still waiting: its rollback must not undo it.
         pendingWrite: fresh.config ? null : state.pendingWrite,
+        configGeneration: fresh.config ? state.configGeneration + 1 : state.configGeneration,
         history: history ? mergeHistory(state.history, history) : state.history,
       };
     }
@@ -69,17 +76,32 @@ export function reducer(state, action) {
     case 'now-playing':
       return live(state, 'nowPlaying', action.data);
     case 'config':
-      return { ...live(state, 'config', action.data), pendingWrite: null };
+      return {
+        ...live(state, 'config', action.data),
+        pendingWrite: null,
+        configGeneration: state.configGeneration + 1,
+      };
     case 'hue-status':
       return live(state, 'hueStatus', action.data);
     case 'dirigera-status':
       return live(state, 'dirigeraStatus', action.data);
     // A refresh of the daylight report alone: the rest of the config (maybe mid-edit) is left as it is, and a
-    // write waiting to be confirmed stays rollable.
+    // write waiting to be confirmed stays rollable. `generation` is the config generation when the request was
+    // sent and `seq` its number: dropped if a config has arrived since (it is newer), or a later request has
+    // already been applied.
     case 'daylight':
-      return state.config
-        ? { ...state, config: { ...state.config, daylight: action.daylight } }
-        : state;
+      if (
+        !state.config ||
+        action.generation !== state.configGeneration ||
+        action.seq <= state.daylightSeq
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        daylightSeq: action.seq,
+        config: { ...state.config, daylight: action.daylight },
+      };
     // An optimistic edit of the config, shown before the server confirms (the `config` event then replaces it).
     case 'config-local':
       return { ...state, config: action.config, pendingWrite: action.config };

@@ -7,10 +7,10 @@ import { toggleEvent, toggleGroup } from '../lib/rules';
  * The admin writes of the dashboard, all optimistic: the config is updated at once, and put back if the
  * server refuses or the sign-in dialog is cancelled. `failed` is true after such a rollback until the next write.
  */
-export function useConfigActions({ config, scenes, dispatch }) {
+export function useConfigActions({ config, scenes, dispatch, configGeneration }) {
   const [failed, setFailed] = useState(false);
   const savesInFlight = useRef(0);
-  const saveEpoch = useRef(0);
+  const refreshSeq = useRef(0);
 
   const commit = useCallback(
     async (optimistic, path, body) => {
@@ -90,7 +90,6 @@ export function useConfigActions({ config, scenes, dispatch }) {
   const saveDaylight = useCallback(
     async (body) => {
       savesInFlight.current += 1;
-      saveEpoch.current += 1;
       try {
         const saved = await apiWrite('/api/config/daylight', { body });
         dispatch({ type: 'config', data: saved });
@@ -104,25 +103,26 @@ export function useConfigActions({ config, scenes, dispatch }) {
 
   /**
    * Re-reads the daylight report (state, today's sun, whether it is light now), which goes stale as the day
-   * moves on. Only the `daylight` block is taken. Nothing is fetched while a save is in flight, and a response
-   * that was overtaken by a save (one started since the request began, so one still in flight or already finished) is dropped, so a late answer
-   * can never replace the save's result. A failed fetch changes nothing.
+   * moves on. Only the `daylight` block is taken, and the reducer drops the answer if a config from the server
+   * (an event, or a save's answer) arrived since the request was sent, or a later request was applied first.
+   * Nothing is fetched while a save is in flight. A failed fetch changes nothing.
    */
   const refreshDaylight = useCallback(async () => {
     if (savesInFlight.current > 0) {
       return;
     }
-    const epoch = saveEpoch.current;
+    refreshSeq.current += 1;
+    const seq = refreshSeq.current;
     let fresh;
     try {
       fresh = await apiGet('/api/config');
     } catch {
       return;
     }
-    if (saveEpoch.current === epoch && fresh?.daylight) {
-      dispatch({ type: 'daylight', daylight: fresh.daylight });
+    if (fresh?.daylight) {
+      dispatch({ type: 'daylight', daylight: fresh.daylight, generation: configGeneration, seq });
     }
-  }, [dispatch]);
+  }, [dispatch, configGeneration]);
 
   /** Flips a phrase of a media type's rule; the write carries the type's full map. */
   const toggleRule = useCallback(

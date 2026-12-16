@@ -22,6 +22,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -213,16 +214,21 @@ public class SseService {
             return;
         }
 
-        // Serialised here, queued in call order, sent by the one dispatcher: events reach every client in the order
-        // they were broadcast, and a slow client holds up only the dispatcher, not the caller.
-        dispatcher.execute(() -> this.clients.forEach((clientId, client) -> {
+        // Serialised and the recipients fixed here, queued in call order, sent by the one dispatcher: events reach
+        // every client in the order they were broadcast, a client that connects while the dispatcher is backed up
+        // gets only later events (it seeds its state from a snapshot), and a slow client holds up only the
+        // dispatcher.
+        List<Map.Entry<String, SseClient>> recipients = List.copyOf(this.clients.entrySet());
+        dispatcher.execute(() -> recipients.forEach(entry -> {
+            String clientId = entry.getKey();
+            SseClient client = entry.getValue();
             try {
                 client.emitter().send(SseEmitter.event()
                         .name(eventName)
                         .data(json, MediaType.APPLICATION_JSON));
             } catch (IOException e) {
                 LOGGER.info("Failed to send to client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId);
+                this.clients.remove(clientId, client);
             }
         }));
     }
@@ -263,7 +269,7 @@ public class SseService {
                         .data("{}", MediaType.APPLICATION_JSON));
             } catch (IOException e) {
                 LOGGER.info("Heartbeat failed for client {}, removing: {}", clientId, e.getMessage());
-                this.clients.remove(clientId);
+                this.clients.remove(clientId, client);
             }
         });
     }

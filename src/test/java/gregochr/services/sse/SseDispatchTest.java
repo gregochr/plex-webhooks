@@ -7,13 +7,18 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongFunction;
 
 import static gregochr.support.TestClocks.FIXED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,6 +91,134 @@ public class SseDispatchTest {
                 "event:config\ndata: {\"v\":1}\n\n",
                 "event:config\ndata: {\"v\":2}\n\n",
                 "event:config\ndata: {\"v\":3}\n\n"), emitter.sent.subList(1, 4));
+    }
+
+    /** A dispatcher the test runs by hand: tasks wait in the queue until {@link #runAll()}. */
+    private static final class HeldDispatcher extends AbstractExecutorService {
+        private final Queue<Runnable> queue = new ArrayDeque<>();
+
+        @Override
+        public void execute(Runnable task) {
+            queue.add(task);
+        }
+
+        @Override
+        public void shutdown() {
+            // nothing to stop: tasks run only when the test says so
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return List.of();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return false;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return true;
+        }
+
+        void runAll() {
+            Runnable task;
+            while ((task = queue.poll()) != null) {
+                task.run();
+            }
+        }
+    }
+
+    /** Fails its next send after running an action, such as the same client reconnecting mid-send. */
+    private static final class FailingEmitter extends SseEmitter {
+        private Runnable beforeFailing = () -> { };
+        private boolean failing;
+
+        FailingEmitter() {
+            super(1000L);
+        }
+
+        void failNextSendAfter(Runnable action) {
+            beforeFailing = action;
+            failing = true;
+        }
+
+        @Override
+        public void send(SseEventBuilder builder) throws IOException {
+            if (failing) {
+                beforeFailing.run();
+                throw new IOException("write failed");
+            }
+        }
+    }
+
+    private static SseService serviceWith(ExecutorService dispatcher, LongFunction<SseEmitter> factory) {
+        return new SseService(30000, TaskSchedulers.returning(TaskSchedulers.future(), TaskSchedulers.future()),
+                FIXED, factory, dispatcher);
+    }
+
+    @DisplayName("A client that connects while a broadcast is queued does not receive it")
+    @Test
+    public void lateClientDoesNotReceiveEarlierBroadcast() {
+        RecordingSseEmitter existing = new RecordingSseEmitter(1000L);
+        RecordingSseEmitter late = new RecordingSseEmitter(1000L);
+        Iterator<RecordingSseEmitter> emitters = List.of(existing, late).iterator();
+        HeldDispatcher dispatcher = new HeldDispatcher();
+        SseService service = serviceWith(dispatcher, timeout -> emitters.next());
+        service.subscribe("existing", "agent", "10.0.0.1");
+
+        service.broadcastConfig(Map.of("v", 1));
+        service.subscribe("late", "agent", "10.0.0.2");
+        dispatcher.runAll();
+
+        assertEquals(List.of("event:connected\ndata: {}\n\n", "event:config\ndata: {\"v\":1}\n\n"),
+                existing.sent());
+        assertEquals(List.of("event:connected\ndata: {}\n\n"), late.sent());
+    }
+
+    @DisplayName("A failed send for an old stream does not remove the client that reconnected under the same id")
+    @Test
+    public void failedOldBroadcastSendKeepsTheReconnectedClient() {
+        FailingEmitter old = new FailingEmitter();
+        RecordingSseEmitter replacement = new RecordingSseEmitter(1000L);
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(old, replacement).iterator();
+        HeldDispatcher dispatcher = new HeldDispatcher();
+        SseService service = serviceWith(dispatcher, timeout -> emitters.next());
+        service.subscribe("client-1", "agent", "10.0.0.1");
+
+        service.broadcastConfig(Map.of("v", 1));
+        old.failNextSendAfter(() -> service.subscribe("client-1", "agent", "10.0.0.1"));
+        dispatcher.runAll();
+        service.broadcastConfig(Map.of("v", 2));
+        dispatcher.runAll();
+
+        assertEquals(1, service.getClientCount());
+        assertEquals(List.of("event:connected\ndata: {}\n\n", "event:config\ndata: {\"v\":2}\n\n"),
+                replacement.sent());
+    }
+
+    @DisplayName("A failed heartbeat for an old stream does not remove the client that reconnected under the same id")
+    @Test
+    public void failedOldHeartbeatKeepsTheReconnectedClient() {
+        FailingEmitter old = new FailingEmitter();
+        RecordingSseEmitter replacement = new RecordingSseEmitter(1000L);
+        Iterator<SseEmitter> emitters = List.<SseEmitter>of(old, replacement).iterator();
+        SseService service = serviceWith(new HeldDispatcher(), timeout -> emitters.next());
+        service.subscribe("client-1", "agent", "10.0.0.1");
+
+        old.failNextSendAfter(() -> service.subscribe("client-1", "agent", "10.0.0.1"));
+        service.heartbeat();
+        service.heartbeat();
+
+        assertEquals(1, service.getClientCount());
+        assertEquals(List.of("event:connected\ndata: {}\n\n", "event:heartbeat\ndata: {}\n\n"),
+                replacement.sent());
     }
 
     @DisplayName("Destroying the service stops its own dispatcher")

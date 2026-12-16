@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -46,7 +46,7 @@ jobs:
       # of everything else the results depend on (dependencies, Vitest and Stryker configuration, shared test
       # helpers and setup): when any of them changes there is nothing to restore and the run is a full one.
       - name: Restore the incremental result
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: frontend/reports/stryker-incremental.json
           key: >-
@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload Stryker report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stryker-report
           path: frontend/reports/mutation/
